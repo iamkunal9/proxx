@@ -68,11 +68,43 @@ other routes), so the vendors' own SDKs work by pointing their base URL at proxx
 - Config is read per request, so key changes hot-reload. Like every other provider key, the keys are
   returned in plain text by the authenticated management config API (upstream masks only TURN secrets). Cooldown state lives in memory and is keyed by a
   hash of the key.
-- Upstream hook: one line in `internal/api/server_routes.go` (`s.registerProxxDecisionRoutes(v1)`). Code
+- Upstream hook: one line in `internal/api/server_routes.go` (`s.registerProxxDecisionRoutes(v1)`, placed
+  before the `/v1` routes; see "Upstream `/v1/decisions`" below). Code
   lives in `internal/proxx/decisions`, `internal/api/server_routes_decisions_proxx.go`, and a built-in
   price fallback in the fork-owned `internal/proxx/pricing`.
 - The upstream HTTP client has no overall timeout (AGENTS.md) and honors `proxy-url` (per vendor, else the
   global one). `Accept-Encoding` is not forwarded, so Go decompresses responses before usage parsing.
+
+## Upstream `/v1/decisions` (amended 2026-12-03, sync to v8.1.13)
+
+Upstream v8.1.x added its own `POST /v1/decisions` (`openaiHandlers.Decisions`). It runs through the auth
+manager: only accounts whose catalog publishes a model for Decisions serve it (in practice GitHub Copilot,
+model `gpt-6-luna-decisions`), or Home dispatch when Home is enabled. OpenAI-compatible providers reject it,
+and there is no direct OpenAI-API-key path and no TypeSafe support. Registering both routes panics at
+startup (gin: "handlers are already registered").
+
+proxx therefore no longer registers `/v1/decisions` itself. `registerProxxDecisionRoutes` registers
+`/v1/systemone` and a group middleware (`proxxDecisionsGate`) that runs before upstream's handler and
+decides per request (so key hot-reloads apply):
+
+1. No `proxx.decisions.openai.api-keys`: upstream's handler, body untouched (exact upstream behavior). This
+   replaces the old proxx 503 "no openai API keys configured" with upstream's answer (404 "no account
+   supports /v1/decisions for the requested model" when no account serves the model).
+2. A local account publishes the requested model for Decisions (`AuthManager.DecisionsProvidersForModel`):
+   upstream's handler, with the raw body replayed. Accounts win ties (e.g. an alias that publishes
+   `gpt-6-luna`): that is an explicit user choice and usually flat-rate.
+3. Otherwise: the proxx passthrough with the OpenAI keys, as before. When every key is cooling down proxx
+   still answers 429 + `Retry-After`; it does not fall back to upstream (that would turn a retryable 429
+   into a 404).
+
+Exactly one path runs per request, so usage records and request logs are not doubled. Known limit: with
+Home enabled, local `DecisionsProvidersForModel` cannot see Home's accounts, so when proxx OpenAI keys are
+configured, models the local node does not publish go to the proxx passthrough rather than to Home. Leave
+the proxx OpenAI keys unset on Home nodes that should dispatch Decisions to Home.
+
+Rejected: wrapping upstream's route line (a modified upstream line conflicts on every touch), keys-first
+for every model (breaks Copilot's model whenever keys exist), falling back to upstream on 429/5xx, and a
+separate path (breaks the OpenAI SDK `base_url` contract).
 
 ## Alternatives considered
 
@@ -93,7 +125,8 @@ other routes), so the vendors' own SDKs work by pointing their base URL at proxx
 
 ## Tests
 
-- Unit: `internal/proxx/decisions` (key rotation, cooldowns, failover, header filtering, usage parsing,
+- Unit: `internal/api/server_routes_decisions_proxx_test.go` (gate: routing by model, no keys, reload,
+  gzip replay, auth before the gate, hook placement) and `internal/proxx/decisions` (key rotation, cooldowns, failover, header filtering, usage parsing,
   multipart model extraction) and the pricing fallback.
 - E2E: `PROXX_E2E=1 go test ./test/proxx/decisions_e2e/ -run E2E -v -count=1` builds the binary and runs
   it against mock TypeSafe and OpenAI upstreams (no real keys needed).

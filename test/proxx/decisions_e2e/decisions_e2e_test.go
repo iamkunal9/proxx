@@ -424,4 +424,69 @@ func TestE2EDecisions(t *testing.T) {
 			t.Fatalf("after config write: %d %s", code, body)
 		}
 	})
+
+	// Upstream also serves POST /v1/decisions (Copilot/Home accounts). Without proxx OpenAI keys
+	// the proxx gate steps aside, so the route answers with upstream's handler; adding the keys
+	// back hands gpt-6-luna to the proxx passthrough again, with no restart.
+	t.Run("no openai keys hands /v1/decisions to upstream", func(t *testing.T) {
+		original, err := os.ReadFile(p.cfgPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keysLine := fmt.Sprintf("api-keys: [%q, %q]", oaBadKey, oaGoodKey)
+		if !strings.Contains(string(original), oaGoodKey) {
+			t.Fatalf("config has no openai keys:\n%s", original)
+		}
+		stripped := strings.Replace(string(original), keysLine, "api-keys: []", 1)
+		if stripped == string(original) {
+			// The v8 save may have reformatted the list; drop the key lines instead.
+			var kept []string
+			for _, line := range strings.Split(string(original), "\n") {
+				if !strings.Contains(line, oaBadKey) && !strings.Contains(line, oaGoodKey) {
+					kept = append(kept, line)
+				}
+			}
+			stripped = strings.Join(kept, "\n")
+		}
+		if err := os.WriteFile(p.cfgPath, []byte(stripped), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			code, _, body := p.call(http.MethodPost, "/v1/decisions", "application/json", []byte(lunaBody), clientKey, nil)
+			if code == http.StatusNotFound && strings.Contains(string(body), "no account supports /v1/decisions") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("without keys: %d %s", code, body)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		// Once the reload is visible, keyless requests must not reach the OpenAI mock.
+		before := len(up.requests())
+		if code, _, body := p.call(http.MethodPost, "/v1/decisions", "application/json", []byte(lunaBody), clientKey, nil); code != http.StatusNotFound {
+			t.Fatalf("without keys (repeat): %d %s", code, body)
+		}
+		if got := len(up.requests()); got != before {
+			t.Fatalf("keyless /v1/decisions reached the vendor mock (%d new requests)", got-before)
+		}
+		if code, _, body := p.call(http.MethodPost, "/v1/systemone", "application/json", []byte(jevBody), clientKey, nil); code != http.StatusOK {
+			t.Fatalf("systemone without openai keys: %d %s", code, body)
+		}
+
+		if err := os.WriteFile(p.cfgPath, original, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		deadline = time.Now().Add(10 * time.Second)
+		for {
+			code, _, body := p.call(http.MethodPost, "/v1/decisions", "application/json", []byte(lunaBody), clientKey, nil)
+			if code == http.StatusOK {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("after restoring keys: %d %s", code, body)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	})
 }
