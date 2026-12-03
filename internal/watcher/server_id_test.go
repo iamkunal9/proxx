@@ -82,7 +82,7 @@ func TestWatcherPersistenceStillRejectsPlaintextAfterUnrelatedConfigSave(t *test
 		if result.err == nil || result.data != nil {
 			t.Fatal("Watcher persistence approved a snapshot containing a plaintext copy")
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second): // proxx: the reload takes ~2.5s idle; 5s failed under -race load
 		t.Fatal("Watcher did not try to persist the unrelated edit")
 	}
 }

@@ -163,11 +163,11 @@ func TestRegisterModelsForAuthBatch_ConcurrentUpdateDuringBatch_Issue6453(t *tes
 	t.Cleanup(func() {
 		reg.UnregisterClient(authID)
 		reg.UnregisterClient(allowedID)
-		modelRegistrationTaskHook = nil
+		modelRegistrationTaskHook.Store(nil)
 	})
 
 	var updateDone atomic.Bool
-	modelRegistrationTaskHook = func() {
+	modelRegistrationTaskHook.Store(func() {
 		if updateDone.CompareAndSwap(false, true) {
 			updatedAuth := auth.Clone()
 			updatedAuth.Attributes = map[string]string{
@@ -179,7 +179,7 @@ func TestRegisterModelsForAuthBatch_ConcurrentUpdateDuringBatch_Issue6453(t *tes
 				t.Errorf("failed to update auth in hook: %v", errUpdate)
 			}
 		}
-	}
+	})
 
 	// Run batch registration with the initial snapshot
 	service.registerModelsForAuthBatch(ctx, manager.List())

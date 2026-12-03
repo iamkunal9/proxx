@@ -1861,6 +1861,7 @@ func setupGitRemoteRepository(t *testing.T, root, defaultBranch string, branches
 	if errInit != nil {
 		t.Fatalf("init bare remote: %v", errInit)
 	}
+	proxxDisableRemoteAutoMaintenance(t, remoteRepo) // proxx: Git 2.56 detached maintenance raced go-git reads
 	if errClose := remoteRepo.Close(); errClose != nil {
 		t.Fatalf("close initialized bare remote: %v", errClose)
 	}

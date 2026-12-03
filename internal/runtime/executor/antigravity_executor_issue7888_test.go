@@ -26,6 +26,8 @@ func enableIssue7888LocalKV(t *testing.T) {
 	t.Helper()
 	homekv.ClearCurrent()
 	internalcache.ClearAntigravityReasoningReplayCache()
+	internalcache.ClearAntigravityCredentialSignatures()          // proxx: the ownership registry is global;
+	t.Cleanup(internalcache.ClearAntigravityCredentialSignatures) // proxx: leaked owners dropped later tests' replay under -shuffle
 	if errShutdown := kvstore.ShutdownLocal(); errShutdown != nil {
 		t.Fatalf("kvstore.ShutdownLocal() setup error = %v", errShutdown)
 	}

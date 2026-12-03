@@ -155,11 +155,12 @@ func TestClaudeAdvisorOwnerStore_KVConflictReadErrorDoesNotCacheLoser(t *testing
 		t.Fatal(errShutdown)
 	}
 	stub := &stubConflictAdvisorKVClient{getErr: errors.New("transient kv read failure")}
+	prevHomeProvider := kvstore.HomeProvider() // proxx: restore internal/home's provider; nil broke later tests under -shuffle
 	kvstore.RegisterHomeProvider(func() (kvstore.KVClient, bool, error) {
 		return stub, true, nil
 	})
 	t.Cleanup(func() {
-		kvstore.RegisterHomeProvider(nil)
+		kvstore.RegisterHomeProvider(prevHomeProvider)
 	})
 
 	store := NewClaudeAdvisorOwnerStore()

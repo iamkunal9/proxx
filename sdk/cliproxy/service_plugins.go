@@ -52,7 +52,7 @@ var registerPluginExecutors = func(host *pluginhost.Host, manager *coreauth.Mana
 // modelRegistrationTaskHook, if set, runs after auth-update commits and before
 // model registration workers start. Tests use it to prove registration no longer
 // holds authUpdateMu.
-var modelRegistrationTaskHook func()
+var modelRegistrationTaskHook proxxTaskHook // proxx: atomic; a test can set it while an earlier test's worker still reads it
 
 // modelRegistrationTaskPostRunHook, if set, runs synchronously inside model registration
 // tasks after completeModelRegistrationForAuthWithCache completes. Tests use it to inject
@@ -286,8 +286,8 @@ func (s *Service) runModelRegistrationTaskPhase(ctx context.Context, tasks []mod
 							return
 						default:
 						}
-						if modelRegistrationTaskHook != nil {
-							modelRegistrationTaskHook()
+						if hook := modelRegistrationTaskHook.Load(); hook != nil { // proxx: atomic test hook
+							hook()
 						}
 						task.run(compatCache)
 					}(task)

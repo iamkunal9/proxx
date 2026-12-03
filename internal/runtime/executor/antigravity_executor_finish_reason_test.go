@@ -400,6 +400,8 @@ func TestAntigravityStreamPreservesQuotedFilterNoticeWithUsageMetadata(t *testin
 func TestAntigravityStreamCleanEOFWithoutFinishReasonCommitsReasoningReplay(t *testing.T) {
 	internalcache.ClearAntigravityReasoningReplayCache()
 	t.Cleanup(internalcache.ClearAntigravityReasoningReplayCache)
+	internalcache.ClearAntigravityCredentialSignatures() // proxx: another test's owner for the same signature dropped the replay
+	t.Cleanup(internalcache.ClearAntigravityCredentialSignatures)
 
 	const (
 		model     = "gemini-3.8-flash-high"

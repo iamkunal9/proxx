@@ -95,7 +95,7 @@ func TestServiceRun_WatcherReloadConcurrentWithStartupModelRegistration_Issue658
 	t.Cleanup(func() {
 		reg.UnregisterClient(fileName)
 		reg.UnregisterClient(secondAuthID)
-		modelRegistrationTaskHook = nil
+		modelRegistrationTaskHook.Store(nil)
 		modelRegistrationTaskPostRunHook = nil
 	})
 
@@ -350,15 +350,15 @@ func TestRegisterModelsForAuthBatch_ConsistentConfigSnapshotAcrossConcurrentComm
 	reg.UnregisterClient(authID)
 	t.Cleanup(func() {
 		reg.UnregisterClient(authID)
-		modelRegistrationTaskHook = nil
+		modelRegistrationTaskHook.Store(nil)
 	})
 
 	var committed atomic.Bool
-	modelRegistrationTaskHook = func() {
+	modelRegistrationTaskHook.Store(func() {
 		if committed.CompareAndSwap(false, true) {
 			service.commitConfigUpdate(updatedCfg.CloneForRuntime())
 		}
-	}
+	})
 
 	service.registerModelsForAuthBatch(ctx, manager.List())
 

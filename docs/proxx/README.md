@@ -149,6 +149,9 @@ Same flow in `../proxx-panel` (`bun run verify` afterwards).
 | `internal/runtime/executor/claude_executor_auth.go` | `claudeauth.ReadMetadataBool(...)` for the three setup-token flags in `isClaudeSetupToken` (helper in `internal/auth/claude/identity_proxx.go`) | race fix: locked reads of the shared `Auth.Metadata` map |
 | `sdk/api/handlers/handlers.go` | `parentCtx = proxxEnsureDeferredAPICapture(c, parentCtx)` in `GetContextWithCancel` (helper in `deferred_capture_proxx.go`) | race fix: executor goroutines that outlive the handler use a request-scoped capture, never the pooled gin context |
 | `sdk/cliproxy/service_home.go` | `proxxHomeRetryJitter(rand.Float64())` in `runHomeSubscriber` retry delay (`service_home_proxx.go`) | tests pin Home retry jitter; unset keeps the random jitter |
+| `sdk/cliproxy/service_lifecycle.go` | `defer s.proxxStartAntigravityModelRefresh(ctx)()` in `Run` replaces `go s.runAntigravityModelRefresh(ctx)` (`service_lifecycle_proxx.go`) | race fix: `Run` cancels and joins the refresh loop, so it never reads package state after `Run` returns |
+| `sdk/cliproxy/service_plugins.go` | `modelRegistrationTaskHook` is a `proxxTaskHook` (`service_plugins_proxx.go`); the worker calls `modelRegistrationTaskHook.Load()` | race fix: tests set the hook while earlier tests' registration workers may still read it |
+| `internal/kvstore` | new `controller_proxx.go` (`HomeProvider()`), no upstream line changed | lets tests restore the Home KV provider instead of clearing it |
 
 Fork-owned files that other proxx features also touch: `internal/api/server_management_proxx.go`
 (one `s.registerProxx*Routes(proxx)` line per feature), `internal/proxx/proxx.go` (lifecycle facade),
