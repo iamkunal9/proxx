@@ -781,14 +781,14 @@ func TestHandleAuthUpdates_ModelRegistrationDoesNotHoldAuthUpdateLock(t *testing
 	started := make(chan struct{})
 	block := make(chan struct{})
 	var first atomic.Bool
-	modelRegistrationTaskHook = func() {
+	modelRegistrationTaskHook.Store(func() {
 		if first.CompareAndSwap(false, true) {
 			close(started)
 			<-block
 		}
-	}
+	})
 	t.Cleanup(func() {
-		modelRegistrationTaskHook = nil
+		modelRegistrationTaskHook.Store(nil)
 		select {
 		case <-block:
 		default:
@@ -947,14 +947,14 @@ func TestHandleAuthUpdates_StaleDisableRegistrationDoesNotDropNewerEnable(t *tes
 	started := make(chan struct{})
 	block := make(chan struct{})
 	var first atomic.Bool
-	modelRegistrationTaskHook = func() {
+	modelRegistrationTaskHook.Store(func() {
 		if first.CompareAndSwap(false, true) {
 			close(started)
 			<-block
 		}
-	}
+	})
 	t.Cleanup(func() {
-		modelRegistrationTaskHook = nil
+		modelRegistrationTaskHook.Store(nil)
 		select {
 		case <-block:
 		default:
@@ -1047,12 +1047,12 @@ func TestHandleAuthUpdates_SameRevisionWaitDoesNotWaitForOtherAuthInBatch(t *tes
 	bStarted := make(chan struct{})
 	bBlock := make(chan struct{})
 	var started atomic.Int32
-	modelRegistrationTaskHook = func() {
+	modelRegistrationTaskHook.Store(func() {
 		if started.Add(1) == 2 {
 			close(bStarted)
 			<-bBlock
 		}
-	}
+	})
 
 	updateA := watcher.AuthUpdate{Action: watcher.AuthUpdateActionModify, ID: authAID, Auth: authA}
 	updateA.SetRevision(1)
@@ -1073,7 +1073,7 @@ func TestHandleAuthUpdates_SameRevisionWaitDoesNotWaitForOtherAuthInBatch(t *tes
 			close(bBlock)
 		}
 		<-finishedBatch
-		modelRegistrationTaskHook = nil
+		modelRegistrationTaskHook.Store(nil)
 		reg.UnregisterClient(authAID)
 		reg.UnregisterClient(authBID)
 	})

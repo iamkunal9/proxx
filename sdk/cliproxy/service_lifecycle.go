@@ -238,7 +238,7 @@ func (s *Service) Run(ctx context.Context) error {
 
 	s.registerModelRefreshCallback()
 	if !homeEnabled {
-		go s.runAntigravityModelRefresh(ctx)
+		defer s.proxxStartAntigravityModelRefresh(ctx)() // proxx: Run cancels and joins the refresh loop before returning
 	}
 
 	select {
