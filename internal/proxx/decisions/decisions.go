@@ -347,6 +347,53 @@ type upstreamResult struct {
 	body   []byte
 }
 
+// Keys returns the vendor's configured upstream API keys, trimmed, in config order.
+func (v *Vendor) Keys(cfg *config.Config) []string {
+	if cfg == nil {
+		return nil
+	}
+	settings := v.settings(cfg)
+	keys := make([]string, 0, len(settings.APIKeys))
+	for _, k := range settings.APIKeys {
+		if k = strings.TrimSpace(k); k != "" {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
+// ReadBody reads the raw (still encoded) client body under the proxx size cap. On failure it
+// writes the error response and returns false.
+func ReadBody(c *gin.Context) ([]byte, bool) {
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxBodyBytes+1))
+	if err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			errorJSON(c, http.StatusRequestEntityTooLarge, "proxx: request body too large")
+			return nil, false
+		}
+		errorJSON(c, http.StatusBadRequest, "proxx: failed to read request body")
+		return nil, false
+	}
+	if int64(len(body)) > maxBodyBytes {
+		errorJSON(c, http.StatusRequestEntityTooLarge, fmt.Sprintf("proxx: request body exceeds %d bytes", maxBodyBytes))
+		return nil, false
+	}
+	return body, true
+}
+
+// PeekModel returns the request's "model" from a raw body (JSON or multipart, identity/gzip/zstd),
+// or "" when it cannot be read.
+func PeekModel(contentType, contentEncoding string, body []byte) string {
+	if contentType == "" {
+		contentType = "application/json"
+	}
+	if plain, ok := decodeBody(contentEncoding, body); ok {
+		return requestModel(contentType, plain)
+	}
+	return ""
+}
+
 // NewHandler serves one vendor. cfg is read per request, so key changes hot-reload.
 func NewHandler(v *Vendor, cfg func() *config.Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -355,94 +402,90 @@ func NewHandler(v *Vendor, cfg func() *config.Config) gin.HandlerFunc {
 			errorJSON(c, http.StatusServiceUnavailable, "proxx: configuration unavailable")
 			return
 		}
-		settings := v.settings(current)
-		keys := make([]string, 0, len(settings.APIKeys))
-		for _, k := range settings.APIKeys {
-			if k = strings.TrimSpace(k); k != "" {
-				keys = append(keys, k)
-			}
-		}
+		keys := v.Keys(current)
 		if len(keys) == 0 {
 			errorJSON(c, http.StatusServiceUnavailable, fmt.Sprintf("proxx: no %s API keys configured (proxx.decisions.%s.api-keys)", v.Name, v.Name))
 			return
 		}
-		body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxBodyBytes+1))
-		if err != nil {
-			errorJSON(c, http.StatusBadRequest, "proxx: failed to read request body")
+		body, ok := ReadBody(c)
+		if !ok {
 			return
 		}
-		if int64(len(body)) > maxBodyBytes {
-			errorJSON(c, http.StatusRequestEntityTooLarge, fmt.Sprintf("proxx: request body exceeds %d bytes", maxBodyBytes))
-			return
-		}
-		contentType := c.GetHeader("Content-Type")
-		if contentType == "" {
-			contentType = "application/json"
-		}
-		contentEncoding := strings.TrimSpace(c.GetHeader("Content-Encoding"))
-		alias, logBody := "", body
-		if plain, ok := decodeBody(contentEncoding, body); ok {
-			alias, logBody = requestModel(contentType, plain), plain
-		}
+		v.Serve(c, current, keys, body)
+	}
+}
 
-		order, earliest := pools.order(v.Name, keys)
-		if len(order) == 0 {
-			wait := int(math.Ceil(earliest.Sub(nowFunc()).Seconds()))
-			if wait < 1 {
-				wait = 1
-			}
-			c.Header("Retry-After", strconv.Itoa(wait))
-			errorJSON(c, http.StatusTooManyRequests, fmt.Sprintf("proxx: every %s API key is cooling down", v.Name))
-			return
-		}
+// Serve forwards an already-read raw body to the vendor with key rotation and cooldowns.
+// keys must be non-empty (see Keys).
+func (v *Vendor) Serve(c *gin.Context, current *config.Config, keys []string, body []byte) {
+	settings := v.settings(current)
+	contentType := c.GetHeader("Content-Type")
+	if contentType == "" {
+		contentType = "application/json"
+	}
+	contentEncoding := strings.TrimSpace(c.GetHeader("Content-Encoding"))
+	alias, logBody := "", body
+	if plain, ok := decodeBody(contentEncoding, body); ok {
+		alias, logBody = requestModel(contentType, plain), plain
+	}
 
-		baseURL := strings.TrimSpace(settings.BaseURL)
-		if baseURL == "" {
-			baseURL = v.DefaultBaseURL
+	order, earliest := pools.order(v.Name, keys)
+	if len(order) == 0 {
+		wait := int(math.Ceil(earliest.Sub(nowFunc()).Seconds()))
+		if wait < 1 {
+			wait = 1
 		}
-		upstreamURL := strings.TrimRight(baseURL, "/") + v.UpstreamPath
-		proxyURL := strings.TrimSpace(settings.ProxyURL)
-		if proxyURL == "" {
-			proxyURL = current.ProxyURL
-		}
-		client := httpClient(proxyURL)
-		ctx := context.WithValue(c.Request.Context(), "gin", c)
+		c.Header("Retry-After", strconv.Itoa(wait))
+		errorJSON(c, http.StatusTooManyRequests, fmt.Sprintf("proxx: every %s API key is cooling down", v.Name))
+		return
+	}
 
-		var last *upstreamResult
-		var lastErr error
-		for _, idx := range order {
-			key := keys[idx]
-			res, errAttempt := v.attempt(ctx, current, client, upstreamURL, contentType, contentEncoding, body, logBody, key, idx, alias, c.Request.Header)
-			if errAttempt != nil {
-				if ctx.Err() != nil {
-					return
-				}
-				lastErr = errAttempt
-				continue
-			}
-			last = res
-			switch {
-			case res.status == http.StatusTooManyRequests:
-				pools.cool(v.Name, key, nowFunc().Add(retryAfter(res.header)))
-			case res.status == http.StatusUnauthorized || res.status == http.StatusForbidden:
-				pools.cool(v.Name, key, nowFunc().Add(authFailureCooldown))
-			case res.status == http.StatusInternalServerError || res.status == http.StatusBadGateway ||
-				res.status == http.StatusServiceUnavailable || res.status == http.StatusGatewayTimeout:
-			default:
-				writeResult(c, res)
+	baseURL := strings.TrimSpace(settings.BaseURL)
+	if baseURL == "" {
+		baseURL = v.DefaultBaseURL
+	}
+	upstreamURL := strings.TrimRight(baseURL, "/") + v.UpstreamPath
+	proxyURL := strings.TrimSpace(settings.ProxyURL)
+	if proxyURL == "" {
+		proxyURL = current.ProxyURL
+	}
+	client := httpClient(proxyURL)
+	ctx := context.WithValue(c.Request.Context(), "gin", c)
+
+	var last *upstreamResult
+	var lastErr error
+	for _, idx := range order {
+		key := keys[idx]
+		res, errAttempt := v.attempt(ctx, current, client, upstreamURL, contentType, contentEncoding, body, logBody, key, idx, alias, c.Request.Header)
+		if errAttempt != nil {
+			if ctx.Err() != nil {
 				return
 			}
+			lastErr = errAttempt
+			continue
 		}
-		if last != nil {
-			writeResult(c, last)
+		last = res
+		switch {
+		case res.status == http.StatusTooManyRequests:
+			pools.cool(v.Name, key, nowFunc().Add(retryAfter(res.header)))
+		case res.status == http.StatusUnauthorized || res.status == http.StatusForbidden:
+			pools.cool(v.Name, key, nowFunc().Add(authFailureCooldown))
+		case res.status == http.StatusInternalServerError || res.status == http.StatusBadGateway ||
+			res.status == http.StatusServiceUnavailable || res.status == http.StatusGatewayTimeout:
+		default:
+			writeResult(c, res)
 			return
 		}
-		msg := "proxx: upstream request failed"
-		if lastErr != nil {
-			msg = "proxx: upstream request failed: " + lastErr.Error()
-		}
-		errorJSON(c, http.StatusBadGateway, msg)
 	}
+	if last != nil {
+		writeResult(c, last)
+		return
+	}
+	msg := "proxx: upstream request failed"
+	if lastErr != nil {
+		msg = "proxx: upstream request failed: " + lastErr.Error()
+	}
+	errorJSON(c, http.StatusBadGateway, msg)
 }
 
 func writeResult(c *gin.Context, res *upstreamResult) {

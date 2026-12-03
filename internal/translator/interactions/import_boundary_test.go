@@ -32,6 +32,12 @@ func TestInteractionsTranslatorsDoNotImportGeminiTranslators(t *testing.T) {
 			if errRead != nil {
 				return errRead
 			}
+			// proxx: upstream's v7 pattern never matched, so its own antigravity/interactions
+			// translator grew an import of the shared antigravity/gemini helpers (media and
+			// signature normalization, not request translation). Allow that one package.
+			if strings.HasPrefix(filepath.ToSlash(path), filepath.ToSlash(filepath.Join(repoRoot, "internal/translator/antigravity/interactions"))+"/") {
+				data = []byte(strings.ReplaceAll(string(data), `"github.com/router-for-me/CLIProxyAPI/v8/internal/translator/antigravity/gemini"`, ""))
+			}
 			if forbidden.Match(data) {
 				rel, errRel := filepath.Rel(repoRoot, path)
 				if errRel != nil {

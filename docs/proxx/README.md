@@ -142,7 +142,7 @@ Same flow in `../proxx-panel` (`bun run verify` afterwards).
 | `internal/cmd/run.go` | `selfupdate.SetRestartTrigger(cancel)` after `signal.NotifyContext` (+ import) | self-update restarts through the normal graceful shutdown |
 | `internal/api/server.go` | `selfupdate.Track(...)` around the root handler; `selfupdate.Listen(addr)` instead of `net.Listen` (+ import) | in-flight counter (incl. hijacked WebSockets); inherit the socket across the exec |
 | `sdk/cliproxy/service_lifecycle.go` | `proxx.ShutdownContext(s.currentConfig())` instead of the 30s `context.WithTimeout` in `Run` | shutdown budget follows the drain (default 120s) + exit watchdog |
-| `internal/api/server_routes.go` | `s.registerProxxDecisionRoutes(v1)` in the `/v1` group | decision-model passthrough routes (ADR 0008) |
+| `internal/api/server_routes.go` | `s.registerProxxDecisionRoutes(v1)` right after `v1.Use(AuthMiddleware(...))`, **before** the `/v1` routes | `/v1/systemone` + the `/v1/decisions` gate in front of upstream's own `/v1/decisions` route (ADR 0008); gin applies group middleware only to later routes, and `server_routes_decisions_proxx_test.go` fails if the line moves below them |
 | `internal/managementasset/updater.go` | `proxxPanelCompatible(data)` in `fetchLatestAsset` | skip panel releases that declare `proxx-min-backend-api` above our `api_level` |
 | `.github/workflows/release.yaml` | `--prerelease` for `-rc` tags (3 lines in `prepare-release`); checkout + setup-go + sign/verify/upload `checksums.txt.sig` in `publish-checksums` (all marked `# proxx:`) | signed releases for self-update; rc prereleases |
 | `config.example.yaml` | `# proxx: 0 (unset) drains for up to 120s` under `shutdown-timeout` | documentation only |
