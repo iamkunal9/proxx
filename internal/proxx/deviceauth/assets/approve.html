@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>proxx · approve device</title>
+<style nonce="{{NONCE}}">
+:root{color-scheme:dark;--bg:#0b0c0e;--card:#141518;--line:#25272c;--fg:#e6e7e9;--mute:#8a8f98;--acc:#7c8cff;--bad:#f06a6a;--ok:#4cc38a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:460px;margin:0 auto;padding:24px 16px 48px}h1{font-size:18px;margin:0 0 4px}p.sub{color:var(--mute);margin:0 0 20px;font-size:13px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+label{display:block;font-size:12px;color:var(--mute);margin:0 0 6px}
+input,select{width:100%;padding:11px 12px;border-radius:8px;border:1px solid var(--line);background:#0e0f12;color:var(--fg);font-size:16px}
+input.code{font:600 22px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase;text-align:center}
+.row{display:flex;gap:8px;margin-top:12px}.row>*{flex:1}
+button{padding:11px 14px;border-radius:8px;border:1px solid var(--line);background:#1c1e22;color:var(--fg);font-size:15px;font-weight:600}
+button.primary{background:var(--acc);border-color:var(--acc);color:#0b0c0e}button.danger{color:var(--bad)}button:disabled{opacity:.5}
+.check{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:var(--mute)}.check input{width:auto}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 12px;font-size:13px}dt{color:var(--mute)}dd{margin:0;word-break:break-word}
+.warn{font-size:12px;color:#e5b567;margin:0 0 12px}.msg{font-size:13px;margin-top:10px;min-height:1em}.msg.err{color:var(--bad)}.msg.ok{color:var(--ok)}
+.tok{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line);font-size:13px}.tok:first-of-type{border-top:0}
+.tok small{color:var(--mute);display:block}.hidden{display:none}h2{font-size:14px;margin:0 0 10px}
+.seg{display:flex;gap:6px;margin:14px 0 8px}.seg label{flex:1;margin:0;padding:9px;border:1px solid var(--line);border-radius:8px;text-align:center;color:var(--fg);font-size:14px}
+.seg input{display:none}.seg label.on{border-color:var(--acc);color:var(--acc)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:6px;background:#1c1e22;border:1px solid var(--line);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}
+.chip button{padding:0 2px;border:0;background:none;color:var(--mute);font-size:14px;line-height:1}
+.row.tight{margin-top:0}.row>.fit{flex:0 0 auto}
+.hint{font-size:12px;color:var(--mute);margin-top:6px}
+</style>
+</head>
+<body>
+<main>
+<h1>Approve a device</h1>
+<p class="sub">Give another machine a temporary proxx API key.</p>
+
+<section id="auth">
+<form id="authForm" autocomplete="on">
+<input type="text" name="username" value="proxx-management" autocomplete="username" class="hidden" readonly>
+<label for="mkey">Management key</label>
+<input id="mkey" name="password" type="password" autocomplete="current-password" required>
+<label class="check"><input id="remember" type="checkbox"> Remember on this device</label>
+<div class="row"><button class="primary" type="submit">Continue</button></div>
+<div id="authMsg" class="msg"></div>
+</form>
+</section>
+
+<section id="lookup" class="hidden">
+<label for="code">Code shown on the other machine</label>
+<input id="code" class="code" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX">
+<div class="row"><button id="find" class="primary" type="button">Find</button></div>
+<div id="lookMsg" class="msg"></div>
+</section>
+
+<section id="detail" class="hidden">
+<p class="warn">Only approve a code you just requested yourself. Check the code, name and IP.</p>
+<dl>
+<dt>Code</dt><dd id="dCode"></dd>
+<dt>Name</dt><dd id="dName"></dd>
+<dt>IP</dt><dd id="dIP"></dd>
+<dt>Client</dt><dd id="dUA"></dd>
+<dt>Requested</dt><dd id="dAge"></dd>
+</dl>
+<label for="ttl">Key lifetime</label>
+<select id="ttl"></select>
+<div class="seg" id="scope">
+<label class="on"><input type="radio" name="scope" value="all" checked> All models</label>
+<label><input type="radio" name="scope" value="some"> Only these models</label>
+</div>
+<div id="modelBox" class="hidden">
+<div class="row tight"><input id="modelIn" list="modelList" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="model name, or prefix*"><button id="modelAdd" type="button" class="fit">Add</button></div>
+<datalist id="modelList"></datalist>
+<div id="chips" class="chips"></div>
+<div class="hint">A trailing * matches by prefix (e.g. claude-*). A model group (e.g. auto) allows its members.</div>
+</div>
+<div class="row"><button id="deny" class="danger" type="button">Deny</button><button id="approve" class="primary" type="button">Approve</button></div>
+<div id="detMsg" class="msg"></div>
+</section>
+
+<section id="tokens" class="hidden">
+<h2>Active temporary keys</h2>
+<div id="tokList"></div>
+<div class="row"><button id="forget" type="button">Forget management key</button></div>
+</section>
+</main>
+<script nonce="{{NONCE}}">
+(function(){
+  var API='/v8/management/proxx/device', STORE='proxx-device-mgmt-key';
+  var $=function(id){return document.getElementById(id)};
+  var key=localStorage.getItem(STORE)||'', state=null, current=null, picked=[];
+  var params=new URLSearchParams(location.search);
+  $('code').value=params.get('code')||'';
+
+  function msg(el,text,kind){el.textContent=text||'';el.className='msg'+(kind?' '+kind:'')}
+  function norm(c){c=(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'');return c.length===8?c.slice(0,4)+'-'+c.slice(4):c}
+  function ago(t){var s=Math.max(0,Math.round((Date.now()-new Date(t))/1000));return s<60?s+'s ago':Math.round(s/60)+' min ago'}
+  function until(t){var m=Math.round((new Date(t)-Date.now())/60000);return m<60?m+' min left':(m<2880?Math.round(m/60)+' h left':Math.round(m/1440)+' days left')}
+  function call(method,path,body){
+    return fetch(API+path,{method:method,headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store'})
+      .then(function(r){return r.json().catch(function(){return {}}).then(function(j){if(!r.ok){var e=new Error(j.error||('HTTP '+r.status));e.status=r.status;throw e}return j})});
+  }
+  function load(){
+    return call('GET','').then(function(s){
+      state=s;$('auth').classList.add('hidden');$('lookup').classList.remove('hidden');$('tokens').classList.remove('hidden');
+      renderTTL();renderTokens();renderModelList();
+      if($('code').value){find()}
+    });
+  }
+  function renderTTL(){
+    var sel=$('ttl');sel.textContent='';
+    var opts=[1,4,8,24,72,168,336,720].filter(function(h){return h<=state.max_ttl_hours});
+    if(opts.indexOf(state.default_ttl_hours)<0){opts.push(state.default_ttl_hours);opts.sort(function(a,b){return a-b})}
+    opts.forEach(function(h){var o=document.createElement('option');o.value=h;o.textContent=h<24?h+' hour'+(h>1?'s':''):(h/24)+' day'+(h>24?'s':'');if(h===state.default_ttl_hours)o.selected=true;sel.appendChild(o)});
+  }
+  function renderModelList(){
+    var dl=$('modelList');dl.textContent='';
+    (state.available_models||[]).forEach(function(m){var o=document.createElement('option');o.value=m;dl.appendChild(o)});
+  }
+  function renderChips(){
+    var box=$('chips');box.textContent='';
+    picked.forEach(function(m,i){var c=document.createElement('span');c.className='chip';c.textContent=m;
+      var x=document.createElement('button');x.type='button';x.textContent='\u00d7';x.setAttribute('aria-label','remove '+m);
+      x.onclick=function(){picked.splice(i,1);renderChips()};c.appendChild(x);box.appendChild(c)});
+  }
+  function addModel(){
+    $('modelIn').value.split(',').forEach(function(v){v=v.trim();if(v&&picked.indexOf(v)<0)picked.push(v)});
+    $('modelIn').value='';renderChips();
+  }
+  function scope(){return document.querySelector('input[name=scope]:checked').value}
+  function renderTokens(){
+    var list=$('tokList');list.textContent='';
+    if(!state.tokens||!state.tokens.length){var p=document.createElement('div');p.className='tok';p.textContent='None';list.appendChild(p);return}
+    state.tokens.forEach(function(t){
+      var row=document.createElement('div');row.className='tok';
+      var info=document.createElement('div');info.textContent=t.name||t.id;
+      var sm=document.createElement('small');sm.textContent=until(t.expires_at)+' · '+(t.last_used_at?'used '+ago(t.last_used_at):'not used yet')+' · '+(t.models&&t.models.length?t.models.join(', '):'all models');info.appendChild(sm);
+      var b=document.createElement('button');b.className='danger';b.type='button';b.textContent='Revoke';
+      b.onclick=function(){if(!confirm('Revoke "'+(t.name||t.id)+'"?'))return;b.disabled=true;call('DELETE','/tokens/'+encodeURIComponent(t.id)).then(refresh).catch(function(e){b.disabled=false;alert(e.message)})};
+      row.appendChild(info);row.appendChild(b);list.appendChild(row);
+    });
+  }
+  function refresh(){return call('GET','').then(function(s){state=s;renderTokens()})}
+  function find(){
+    var code=norm($('code').value);$('code').value=code;msg($('lookMsg'),'');$('detail').classList.add('hidden');
+    call('GET','').then(function(s){
+      state=s;renderTokens();
+      current=(s.requests||[]).filter(function(r){return r.user_code===code})[0];
+      if(!current){msg($('lookMsg'),'No pending request with this code (it may have expired).','err');return}
+      $('dCode').textContent=current.user_code;$('dName').textContent=current.name||'(none)';$('dIP').textContent=current.client_ip;
+      $('dUA').textContent=current.user_agent||'(none)';$('dAge').textContent=ago(current.created_at);
+      msg($('detMsg'),'');$('approve').disabled=$('deny').disabled=false;$('detail').classList.remove('hidden');
+    }).catch(function(e){msg($('lookMsg'),e.message,'err')});
+  }
+  function decide(approve){
+    if(!current)return;$('approve').disabled=$('deny').disabled=true;
+    var body={user_code:current.user_code};
+    if(approve){
+      body.ttl_hours=parseInt($('ttl').value,10);
+      if(scope()==='some'){addModel();if(!picked.length){$('approve').disabled=$('deny').disabled=false;msg($('detMsg'),'Add at least one model, or choose All models.','err');return}body.models=picked.slice()}
+    }
+    call('POST',approve?'/approve':'/deny',body).then(function(){
+      msg($('detMsg'),approve?'Approved. The other machine will receive its key in a few seconds.':'Denied.','ok');current=null;refresh();
+    }).catch(function(e){$('approve').disabled=$('deny').disabled=false;msg($('detMsg'),e.message,'err')});
+  }
+  $('authForm').onsubmit=function(ev){
+    ev.preventDefault();key=$('mkey').value.trim();msg($('authMsg'),'');
+    load().then(function(){if($('remember').checked)localStorage.setItem(STORE,key)}).catch(function(e){
+      msg($('authMsg'),e.status===401||e.status===403?'Wrong management key, or remote management is disabled.':e.message,'err')});
+  };
+  $('find').onclick=find;
+  $('modelAdd').onclick=addModel;
+  $('modelIn').onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();addModel()}};
+  Array.prototype.forEach.call(document.querySelectorAll('input[name=scope]'),function(r){r.onchange=function(){
+    Array.prototype.forEach.call(document.querySelectorAll('#scope label'),function(l){l.classList.toggle('on',l.querySelector('input').checked)});
+    $('modelBox').classList.toggle('hidden',scope()!=='some')}});
+  $('code').onkeydown=function(e){if(e.key==='Enter')find()};
+  $('approve').onclick=function(){decide(true)};
+  $('deny').onclick=function(){decide(false)};
+  $('forget').onclick=function(){localStorage.removeItem(STORE);key='';location.reload()};
+  if(key){load().catch(function(){localStorage.removeItem(STORE);key=''})}
+})();
+</script>
+</body>
+</html>

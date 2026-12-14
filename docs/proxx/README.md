@@ -1,7 +1,7 @@
 # proxx: fork guide
 
 `proxx` is a fork of [router-for-me/CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI).
-It adds six features on top of upstream while staying cheap to sync:
+It adds seven features on top of upstream while staying cheap to sync:
 
 1. **Model groups / auto model**: a virtual model (e.g. `auto`) that routes to the first
    available real model across any configured providers, skipping rate-limited ones.
@@ -20,6 +20,8 @@ It adds six features on top of upstream while staying cheap to sync:
 6. **Decision models**: native passthrough for TypeSafe Jev (`POST /v1/systemone`) and the OpenAI
    Decisions API (`POST /v1/decisions`) with key rotation, cooldowns, usage, cost and request logs
    (`proxx.decisions.*`).
+7. **Device login**: approve another machine from your phone and it receives a temporary client key,
+   optionally limited to some models (`curl -fsSL https://<host>/proxx/login | sh`, `proxx.device-auth.*`).
 
 Decisions live in [`decisions/`](decisions/) as numbered ADRs. Read them before changing a feature.
 
@@ -152,6 +154,9 @@ Same flow in `../proxx-panel` (`bun run verify` afterwards).
 | `sdk/cliproxy/service_lifecycle.go` | `defer s.proxxStartAntigravityModelRefresh(ctx)()` in `Run` replaces `go s.runAntigravityModelRefresh(ctx)` (`service_lifecycle_proxx.go`) | race fix: `Run` cancels and joins the refresh loop, so it never reads package state after `Run` returns |
 | `sdk/cliproxy/service_plugins.go` | `modelRegistrationTaskHook` is a `proxxTaskHook` (`service_plugins_proxx.go`); the worker calls `modelRegistrationTaskHook.Load()` | race fix: tests set the hook while earlier tests' registration workers may still read it |
 | `internal/kvstore` | new `controller_proxx.go` (`HomeProvider()`), no upstream line changed | lets tests restore the Home KV provider instead of clearing it |
+| `sdk/cliproxy/builder.go` | `deviceauth.Register(b.cfg)` after `configaccess.Register` (+ import) | temporary device keys provider at startup (ADR 0009) |
+| `internal/access/reconcile.go` | `deviceauth.Register(newCfg)` after `configaccess.Register` in `ApplyAccessProviders` (+ import) | same provider on hot reload (ADR 0009) |
+| `internal/api/server_routes.go` | `s.registerProxxPublicRoutes()` after the `/management.html` route | public device login/approval pages and code/token endpoints (ADR 0009) |
 
 Fork-owned files that other proxx features also touch: `internal/api/server_management_proxx.go`
 (one `s.registerProxx*Routes(proxx)` line per feature), `internal/proxx/proxx.go` (lifecycle facade),
@@ -217,6 +222,16 @@ Filled in as features land (see the ADRs for design):
   - Client API: `POST /v1/systemone` (TypeSafe), `POST /v1/decisions` (OpenAI); same client keys as `/v1`.
   - Config: `proxx.decisions.typesafe|openai.{base-url,proxy-url,api-keys}` (read per request).
   - E2E: `PROXX_E2E=1 go test ./test/proxx/decisions_e2e/ -run E2E -v -count=1` (mock upstreams, no keys).
+- Device login (temporary keys): ADR 0009
+  - `internal/proxx/deviceauth` (store, `proxx-device` access provider, public handlers, embedded
+    `assets/login.sh`, `login.html`, `approve.html`), management handlers in
+    `internal/api/handlers/management/deviceauth_proxx.go`, routes in `internal/api/server_management_proxx_device.go`.
+  - Config: `proxx.device-auth.{enabled,default-ttl-hours,max-ttl-hours,public-url,file}`.
+  - Public: `GET /proxx/login`, `GET /proxx/approve`, `POST /proxx/device/code`, `POST /proxx/device/token`.
+  - Management: `GET /v8/management/proxx/device`, `POST .../device/approve`, `POST .../device/deny`,
+    `PATCH .../device/tokens/:id` (allowed models), `DELETE .../device/tokens/:id`.
+  - Model scoping: `deviceauth/models.go` (matching, route allowlist), enforced in the model-group hooks
+    (`sdk/cliproxy/auth/model_groups_proxx.go`), `/v1/models` filter `deviceauth/listing.go`.
 - Self-update: ADR 0007
   - `internal/proxx/selfupdate` (release check with ETag, ed25519 + sha256 verification, staging,
     in-flight tracker, listener gate and fd handoff, in-place exec, rollback state file, auto-apply window),

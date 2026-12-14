@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/proxx/deviceauth"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/proxx/groups"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/proxx/pricing"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/proxx/requestlogs"
@@ -55,6 +56,7 @@ func Reload(cfg *config.Config) {
 		usagestats.Configure(ctx, cfg.Proxx.Usage, configPath)
 		requestlogs.Configure(ctx, cfg, configPath)
 		selfupdate.Configure(cfg)
+		deviceauth.Configure(ctx, cfg, configPath)
 	}
 }
 
@@ -109,4 +111,5 @@ func Shutdown() {
 	runtime.Unlock()
 	requestlogs.Shutdown()
 	usagestats.Shutdown()
+	deviceauth.Shutdown()
 }

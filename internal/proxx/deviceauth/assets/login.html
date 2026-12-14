@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>proxx · device login</title>
+<style nonce="{{NONCE}}">
+:root{color-scheme:dark;--bg:#0b0c0e;--card:#141518;--line:#25272c;--fg:#e6e7e9;--mute:#8a8f98;--acc:#7c8cff;--bad:#f06a6a;--ok:#4cc38a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:560px;margin:0 auto;padding:32px 16px}h1{font-size:18px;margin:0 0 4px}p.sub{color:var(--mute);margin:0 0 20px;font-size:13px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:14px}
+.code{font:700 34px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em;text-align:center;margin:8px 0 14px}
+a{color:var(--acc);word-break:break-all}.mute{color:var(--mute);font-size:13px}.err{color:var(--bad)}.ok{color:var(--ok)}
+pre{background:#0e0f12;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre}
+button{padding:9px 14px;border-radius:8px;border:1px solid var(--line);background:#1c1e22;color:var(--fg);font-size:14px;font-weight:600;margin-right:8px}
+button.primary{background:var(--acc);border-color:var(--acc);color:#0b0c0e}.hidden{display:none}h2{font-size:14px;margin:16px 0 8px}
+</style>
+</head>
+<body>
+<main>
+<h1>Sign this machine in to proxx</h1>
+<p class="sub">Approve from a device where you have the management key, e.g. your phone. No password is typed here.</p>
+
+<section id="start">
+<button id="go" class="primary" type="button">Get a code</button>
+<div id="startMsg" class="mute"></div>
+</section>
+
+<section id="wait" class="hidden">
+<div class="mute">Open this on your phone and approve:</div>
+<p><a id="link" target="_blank" rel="noopener noreferrer"></a></p>
+<div class="mute">Code (check it matches):</div>
+<div id="code" class="code"></div>
+<div id="waitMsg" class="mute">Waiting for approval…</div>
+</section>
+
+<section id="done" class="hidden">
+<div class="ok">Approved. <span id="exp"></span></div>
+<h2>API key</h2>
+<pre id="key"></pre>
+<button id="copyKey" type="button">Copy key</button>
+<h2>Shell (macOS / Linux)</h2>
+<pre id="sh"></pre>
+<button id="copySh" type="button">Copy</button>
+<h2>PowerShell</h2>
+<pre id="ps"></pre>
+<button id="copyPs" type="button">Copy</button>
+<p class="mute">The key stops working when it expires or is revoked. This page does not store it.</p>
+</section>
+</main>
+<script nonce="{{NONCE}}">
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var base=location.origin;
+  function post(path,body){return fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'}).then(function(r){return r.json().then(function(j){j._status=r.status;return j})})}
+  function copy(text,btn){navigator.clipboard.writeText(text).then(function(){var t=btn.textContent;btn.textContent='Copied';setTimeout(function(){btn.textContent=t},1500)})}
+  function name(){var ua=navigator.userAgent,m=ua.match(/\(([^)]*)\)/);return 'browser'+(m?' ('+m[1].split(';')[0].slice(0,40)+')':'')}
+  $('go').onclick=function(){
+    $('go').disabled=true;$('startMsg').textContent='';
+    post('/proxx/device/code',{name:name()}).then(function(r){
+      if(r._status!==200){throw new Error(r.error_description||r.error||'request failed')}
+      $('start').classList.add('hidden');$('wait').classList.remove('hidden');
+      $('link').href=r.verification_uri_complete;$('link').textContent=r.verification_uri_complete;$('code').textContent=r.user_code;
+      var interval=(r.interval||5)*1000,deadline=Date.now()+(r.expires_in||600)*1000;
+      (function poll(){
+        if(Date.now()>deadline){$('waitMsg').textContent='The code expired. Reload to try again.';$('waitMsg').className='err';return}
+        setTimeout(function(){
+          post('/proxx/device/token',{device_code:r.device_code}).then(function(t){
+            if(t.api_key){show(t);return}
+            if(t.error==='slow_down'){interval+=5000}
+            else if(t.error!=='authorization_pending'){$('waitMsg').textContent=t.error==='access_denied'?'The request was denied.':'The code expired. Reload to try again.';$('waitMsg').className='err';return}
+            poll();
+          }).catch(function(){poll()});
+        },interval);
+      })();
+    }).catch(function(e){$('go').disabled=false;$('startMsg').textContent=e.message;$('startMsg').className='err'});
+  };
+  function show(t){
+    var b=t.base_url||base,k=t.api_key;
+    $('wait').classList.add('hidden');$('done').classList.remove('hidden');
+    $('exp').textContent='Valid until '+new Date(t.expires_at).toLocaleString()+'.'+(t.models&&t.models.length?' Limited to: '+t.models.join(', ')+'.':'');
+    $('key').textContent=k;
+    var sh="export ANTHROPIC_BASE_URL='"+b+"'\nexport ANTHROPIC_AUTH_TOKEN='"+k+"'\nexport OPENAI_BASE_URL='"+b+"/v1'\nexport OPENAI_API_KEY='"+k+"'";
+    var ps='$env:ANTHROPIC_BASE_URL="'+b+'"\n$env:ANTHROPIC_AUTH_TOKEN="'+k+'"\n$env:OPENAI_BASE_URL="'+b+'/v1"\n$env:OPENAI_API_KEY="'+k+'"';
+    $('sh').textContent=sh;$('ps').textContent=ps;
+    $('copyKey').onclick=function(){copy(k,$('copyKey'))};$('copySh').onclick=function(){copy(sh,$('copySh'))};$('copyPs').onclick=function(){copy(ps,$('copyPs'))};
+  }
+})();
+</script>
+</body>
+</html>

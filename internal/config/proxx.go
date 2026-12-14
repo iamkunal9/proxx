@@ -22,6 +22,48 @@ type ProxxConfig struct {
 
 	// Decisions configures the decision-model passthrough routes (ADR 0008).
 	Decisions ProxxDecisionsConfig `yaml:"decisions,omitempty" json:"decisions,omitempty"`
+
+	// DeviceAuth configures phone-approved temporary client keys (ADR 0009).
+	DeviceAuth ProxxDeviceAuthConfig `yaml:"device-auth,omitempty" json:"device-auth,omitempty"`
+}
+
+// Defaults for proxx.device-auth.
+const (
+	DefaultProxxDeviceAuthTTLHours    = 8
+	DefaultProxxDeviceAuthMaxTTLHours = 168
+)
+
+// ProxxDeviceAuthConfig configures the device-code flow: another machine asks for a code, an admin
+// approves it with the management key (e.g. from a phone), and the machine receives a temporary
+// client API key that expires on its own and can be revoked.
+type ProxxDeviceAuthConfig struct {
+	// Enabled turns on the public /proxx/login, /proxx/approve and /proxx/device/* endpoints and
+	// accepts issued temporary keys as client keys.
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// DefaultTTLHours is the lifetime offered when approving (unset = 8).
+	DefaultTTLHours int `yaml:"default-ttl-hours,omitempty" json:"default-ttl-hours,omitempty"`
+	// MaxTTLHours caps the lifetime an approval may choose (unset = 168).
+	MaxTTLHours int `yaml:"max-ttl-hours,omitempty" json:"max-ttl-hours,omitempty"`
+	// PublicURL is the external base URL (e.g. https://ai.example.com) used in links and in the
+	// login script. Empty derives it from the request (X-Forwarded-Proto / Host).
+	PublicURL string `yaml:"public-url,omitempty" json:"public-url,omitempty"`
+	// File stores issued keys (hashed); empty uses proxx-device-tokens.json next to the config file.
+	File string `yaml:"file,omitempty" json:"file,omitempty"`
+}
+
+// TTLHours resolves the default and maximum lifetimes.
+func (c ProxxDeviceAuthConfig) TTLHours() (def, max int) {
+	def, max = c.DefaultTTLHours, c.MaxTTLHours
+	if max <= 0 {
+		max = DefaultProxxDeviceAuthMaxTTLHours
+	}
+	if def <= 0 {
+		def = DefaultProxxDeviceAuthTTLHours
+	}
+	if def > max {
+		def = max
+	}
+	return def, max
 }
 
 // ProxxDecisionsConfig holds the upstream keys for the decision-model passthrough routes
