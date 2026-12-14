@@ -25,6 +25,7 @@ Review on 2026-12-06, after two weeks of entries.
 | 2026-11-21 | sdk/cliproxy `TestServiceApplyKVStoreConfig_HomeModeNeverOpensBBolt` | test bug | leaked global Home client | #26 |
 | 2026-11-21 | sdk/cliproxy `TestServiceHeartbeatFailoverDoesNotDrainBlockingScope` | test bug | random retry jitter against a fixed 1s wait | #26 |
 | 2026-11-22 | internal/wstunnel `TestHubAuth_MethodAndCredentials` | test bug | read one server_list frame right after the handshake, before the second server was published | this PR |
+| 2026-12-15 | internal/wstunnel `TestHubBudget_ExhaustedTenantDoesNotStarveAnotherTenant` | test bug | `readBinaryDataFrame` read an asynchronous `server_online` presence frame instead of the data frame; the helper now skips presence frames | #33 |
 | 2026-11-22 | sdk/api/handlers/openai `TestResponsesWebsocketSameSessionLaterCreate429DoesNotReplayAfterDownstreamCommit` | open | the 429 error frame is dropped when a data write still holds the writer lock; the code closes without waiting by design, so a fix needs a decision (see below) | open |
 
 Change detectors so far: one, and it was rewritten to test behavior rather than deleted.

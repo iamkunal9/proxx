@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/proxx/deviceauth"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/proxx/groups"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
@@ -52,8 +53,23 @@ func isProxxGroupRequest(providers []string) bool {
 	return false
 }
 
-// proxxExecuteGroup is the Execute hook. handled is false for non-group requests.
+// proxxModelAccess enforces the model list of restricted temporary device keys (ADR 0009) at the
+// top of every execution. It returns the ctx to continue with: group members re-enter Execute and
+// are not checked again, so allowing a group allows its members.
+func proxxModelAccess(ctx context.Context, model string) (context.Context, error) {
+	if err := deviceauth.CheckModel(ctx, model); err != nil {
+		return ctx, &Error{Code: "model_not_allowed", Message: err.Error(), HTTPStatus: http.StatusForbidden}
+	}
+	return deviceauth.WithModelChecked(ctx), nil
+}
+
+// proxxExecuteGroup is the Execute hook. handled is false for non-group requests that a
+// temporary key may run.
 func (m *Manager) proxxExecuteGroup(ctx context.Context, providers []string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options) (resp cliproxyexecutor.Response, handled bool, err error) {
+	ctx, err = proxxModelAccess(ctx, req.Model)
+	if err != nil {
+		return resp, true, err
+	}
 	if !isProxxGroupRequest(providers) {
 		return resp, false, nil
 	}
@@ -63,6 +79,10 @@ func (m *Manager) proxxExecuteGroup(ctx context.Context, providers []string, req
 
 // proxxExecuteCountGroup is the ExecuteCount hook.
 func (m *Manager) proxxExecuteCountGroup(ctx context.Context, providers []string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options) (resp cliproxyexecutor.Response, handled bool, err error) {
+	ctx, err = proxxModelAccess(ctx, req.Model)
+	if err != nil {
+		return resp, true, err
+	}
 	if !isProxxGroupRequest(providers) {
 		return resp, false, nil
 	}
@@ -73,6 +93,10 @@ func (m *Manager) proxxExecuteCountGroup(ctx context.Context, providers []string
 // proxxExecuteStreamGroup is the ExecuteStream hook. A member is committed only after its first
 // stream chunk arrived without an error, so failover never happens after bytes reached the client.
 func (m *Manager) proxxExecuteStreamGroup(ctx context.Context, providers []string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options) (result *cliproxyexecutor.StreamResult, handled bool, err error) {
+	ctx, err = proxxModelAccess(ctx, req.Model)
+	if err != nil {
+		return nil, true, err
+	}
 	if !isProxxGroupRequest(providers) {
 		return nil, false, nil
 	}

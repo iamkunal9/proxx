@@ -24,6 +24,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/klauspost/compress/zstd"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/proxx/deviceauth"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/usage"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/proxyutil"
@@ -427,6 +428,10 @@ func (v *Vendor) Serve(c *gin.Context, current *config.Config, keys []string, bo
 	alias, logBody := "", body
 	if plain, ok := decodeBody(contentEncoding, body); ok {
 		alias, logBody = requestModel(contentType, plain), plain
+	}
+	if errModel := deviceauth.CheckModel(c.Request.Context(), alias); errModel != nil { // ADR 0009: restricted temporary keys
+		errorJSON(c, http.StatusForbidden, errModel.Error())
+		return
 	}
 
 	order, earliest := pools.order(v.Name, keys)

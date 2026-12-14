@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/proxx/decisions"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/proxx/deviceauth"
 )
 
 // openAIDecisionsPath is served by upstream's handler (Copilot/Home accounts) and, through
@@ -17,7 +18,11 @@ const openAIDecisionsPath = "/v1/decisions"
 // group, behind the same client-key auth as the other /v1 routes. It must run before the group's
 // routes are registered: the gate is group middleware, and gin applies middleware only to routes
 // added after it.
+//
+// It also mounts the model-list filter for restricted temporary device keys (ADR 0009), which
+// has the same "group middleware before the routes" requirement.
 func (s *Server) registerProxxDecisionRoutes(v1 *gin.RouterGroup) {
+	v1.Use(deviceauth.ModelListFilter())
 	v1.Use(s.proxxDecisionsGate())
 	v1.POST(decisions.TypeSafe.Route[len("/v1"):], decisions.NewHandler(decisions.TypeSafe, s.getConfig))
 }

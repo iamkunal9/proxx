@@ -1558,6 +1558,14 @@ plugins:
 #     openai:                    # POST /v1/decisions -> OpenAI Decisions API (gpt-6-luna)
 #       base-url: ""             # default https://api.openai.com/v1
 #       api-keys: ["sk-..."]
+#   device-auth:                 # phone-approved temporary client keys (ADR 0009); needs management.secret-key
+#     enabled: false             # on another machine: eval "$(curl -fsSL https://<host>/proxx/login | sh)"
+#                                # (or open /proxx/login in a browser), approve at /proxx/approve on your phone.
+#                                # Enabling it always requires a key, even with no access.api-keys.
+#     default-ttl-hours: 8
+#     max-ttl-hours: 168
+#     public-url: ""             # e.g. https://ai.example.com; "" = from X-Forwarded-Proto + Host
+#     file: ""                   # default: proxx-device-tokens.json next to this config file (hashes only)
 
 # Legacy compatibility reference (comments only; not part of this v8 template).
 # Old files and /v0/management still work without a v8 write. Existing legacy-only

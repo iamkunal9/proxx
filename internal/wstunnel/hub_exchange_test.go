@@ -46,9 +46,14 @@ func dialRoleWithType(t *testing.T, serverURL, apiKey string, role Role, uuid, n
 	return conn
 }
 
+// readBinaryDataFrame returns the next data frame. Presence events (server_list/online/offline)
+// are published asynchronously and may arrive before it, so they are skipped. (proxx)
 func readBinaryDataFrame(t *testing.T, conn *websocket.Conn) DataFrameView {
 	t.Helper()
 	msgType, raw, errRead := readTunnelTestMessage(conn)
+	for errRead == nil && msgType == websocket.TextMessage && isPresenceFrame(raw) {
+		msgType, raw, errRead = readTunnelTestMessage(conn)
+	}
 	if errRead != nil {
 		t.Fatalf("ReadMessage() error = %v", errRead)
 	}
@@ -60,6 +65,14 @@ func readBinaryDataFrame(t *testing.T, conn *websocket.Conn) DataFrameView {
 		t.Fatalf("ParseDataFrameHeader() = (%+v, %q, %v)", view, code, errParse)
 	}
 	return view
+}
+
+func isPresenceFrame(raw []byte) bool {
+	switch ojson.GetBytesNoCopy(raw, "type").String() {
+	case ControlTypeServerList, ControlTypeServerOnline, ControlTypeServerOffline:
+		return true
+	}
+	return false
 }
 
 func TestHubExchange_TenantIsolation(t *testing.T) {
