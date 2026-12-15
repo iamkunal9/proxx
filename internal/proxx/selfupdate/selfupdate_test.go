@@ -600,15 +600,40 @@ func TestGateListenerPause(t *testing.T) {
 	}
 	g := newGateListener(inner)
 	defer func() { _ = g.Close() }()
-	// The accept loop is normally already blocked in Accept when the pause starts (the rc.1 bug).
-	accepted := make(chan net.Conn, 1)
+	// Accept in a loop: CI runs test packages in parallel, and another process dialing a just-closed
+	// ephemeral port can reach this listener. Only this test's own client connections are judged;
+	// stray connections are closed and ignored (one consumed the single Accept and failed CI as
+	// "accepted while paused").
+	accepted := make(chan net.Conn, 4)
 	go func() {
-		c, errAccept := g.Accept()
-		if errAccept != nil {
-			t.Errorf("accept surfaced an error: %v", errAccept)
+		for {
+			c, errAccept := g.Accept()
+			if errAccept != nil {
+				if !errors.Is(errAccept, net.ErrClosed) {
+					t.Errorf("accept surfaced an error: %v", errAccept)
+				}
+				return
+			}
+			accepted <- c
 		}
-		accepted <- c
 	}()
+	// nextFrom returns the next accepted connection from want, closing strays; nil when wait elapses.
+	nextFrom := func(want net.Addr, wait time.Duration) net.Conn {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		for {
+			select {
+			case c := <-accepted:
+				if c.RemoteAddr().String() == want.String() {
+					return c
+				}
+				_ = c.Close()
+			case <-timer.C:
+				return nil
+			}
+		}
+	}
+	// The accept loop is normally already blocked in Accept when the pause starts (the rc.1 bug).
 	time.Sleep(50 * time.Millisecond)
 	g.setPaused(true)
 	client, err := dial(inner.Addr().String())
@@ -616,37 +641,26 @@ func TestGateListenerPause(t *testing.T) {
 		t.Fatalf("dial while paused (connection must queue, not be refused): %v", err)
 	}
 	defer func() { _ = client.Close() }()
-	select {
-	case c := <-accepted:
+	if c := nextFrom(client.LocalAddr(), 300*time.Millisecond); c != nil {
 		t.Fatalf("connection %v accepted while paused", c.RemoteAddr())
-	case <-time.After(300 * time.Millisecond):
 	}
 	g.setPaused(false)
-	select {
-	case c := <-accepted:
-		if c == nil || c.RemoteAddr().String() != client.LocalAddr().String() {
-			t.Fatalf("accepted %v after resume, want %v", c, client.LocalAddr())
-		}
-		_ = c.Close()
-	case <-time.After(5 * time.Second):
+	c := nextFrom(client.LocalAddr(), 5*time.Second)
+	if c == nil {
 		t.Fatal("not accepted after resume")
 	}
+	_ = c.Close()
 	// The deadline is cleared again: a later connection is accepted normally.
-	go func() {
-		c, _ := g.Accept()
-		accepted <- c
-	}()
 	client2, err := dial(inner.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = client2.Close() }()
-	select {
-	case c := <-accepted:
-		_ = c.Close()
-	case <-time.After(5 * time.Second):
+	c2 := nextFrom(client2.LocalAddr(), 5*time.Second)
+	if c2 == nil {
 		t.Fatal("not accepted after the pause ended")
 	}
+	_ = c2.Close()
 }
 
 func TestGateListenerFreshConnections(t *testing.T) {
