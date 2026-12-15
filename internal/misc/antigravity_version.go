@@ -353,7 +353,7 @@ func antigravityVersionHTTPClient() (*http.Client, func(), error) {
 		return nil, nil, fmt.Errorf("build antigravity version proxy transport (%s): %w", proxyutil.Redact(proxyURL), errBuild)
 	}
 
-	client := &http.Client{Timeout: antigravityFetchTimeout}
+	client := &http.Client{Timeout: antigravityFetchTimeout, Transport: proxxVersionTransport} // proxx: never read http.DefaultTransport at request time
 	if transport != nil {
 		client.Transport = transport
 		return client, transport.CloseIdleConnections, nil
