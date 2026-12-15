@@ -109,7 +109,9 @@ jobs:
             asset_arch: amd64
             archive_format: tar.gz
           - target: darwin-arm64
-            runner: macos-15
+            # proxx: built on the Intel runner (cgo cross-compiles); macos-15 arm64 runners were never
+            # assigned for this repo and the job was cancelled after 15 minutes in three releases.
+            runner: macos-15-intel
             goos: darwin
             goarch: arm64
             asset_arch: aarch64
