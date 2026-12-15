@@ -25,6 +25,23 @@ type ProxxConfig struct {
 
 	// DeviceAuth configures phone-approved temporary client keys (ADR 0009).
 	DeviceAuth ProxxDeviceAuthConfig `yaml:"device-auth,omitempty" json:"device-auth,omitempty"`
+
+	// CloudflareAccess lets a valid Cloudflare Access login stand in for the management key (ADR 0010).
+	CloudflareAccess ProxxCloudflareAccessConfig `yaml:"cloudflare-access,omitempty" json:"cloudflare-access,omitempty"`
+}
+
+// ProxxCloudflareAccessConfig trusts the Cf-Access-Jwt-Assertion header that Cloudflare Access adds
+// to requests it forwards. A token that verifies against the team's signing keys, matches one of the
+// audience tags and (when set) one of the allowed emails authenticates management requests without
+// the management key. Other requests still need the key.
+type ProxxCloudflareAccessConfig struct {
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// TeamDomain is the Zero Trust team, e.g. "myteam" or "myteam.cloudflareaccess.com".
+	TeamDomain string `yaml:"team-domain,omitempty" json:"team-domain,omitempty"`
+	// Audience lists the Access application AUD tags to accept.
+	Audience []string `yaml:"audience,omitempty" json:"audience,omitempty"`
+	// AllowedEmails optionally narrows the Access policy; empty accepts any email Access let through.
+	AllowedEmails []string `yaml:"allowed-emails,omitempty" json:"allowed-emails,omitempty"`
 }
 
 // Defaults for proxx.device-auth.

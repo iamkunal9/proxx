@@ -1566,6 +1566,11 @@ plugins:
 #     max-ttl-hours: 168
 #     public-url: ""             # e.g. https://ai.example.com; "" = from X-Forwarded-Proto + Host
 #     file: ""                   # default: proxx-device-tokens.json next to this config file (hashes only)
+#   cloudflare-access:           # panel/management login through Cloudflare Access instead of the key (ADR 0010)
+#     enabled: false             # trusts the Cf-Access-Jwt-Assertion header after verifying its signature
+#     team-domain: ""            # Zero Trust team, e.g. "myteam" or "myteam.cloudflareaccess.com"
+#     audience: []               # Access application AUD tag(s)
+#     allowed-emails: []         # optional; [] = anyone the Access policy lets in. The key still works.
 
 # Legacy compatibility reference (comments only; not part of this v8 template).
 # Old files and /v0/management still work without a v8 write. Existing legacy-only

@@ -373,7 +373,7 @@ func (h *Handler) Middleware() gin.HandlerFunc {
 		}
 
 		snapshot := h.managementAuthSnapshot()
-		allowed, statusCode, errMsg := h.authenticateManagementKey(snapshot, clientIP, localClient, provided)
+		allowed, statusCode, errMsg := h.proxxAuthenticate(c, snapshot, clientIP, localClient, provided) // proxx: Cloudflare Access login (ADR 0010)
 		if !allowed {
 			c.AbortWithStatusJSON(statusCode, gin.H{"error": errMsg})
 			return

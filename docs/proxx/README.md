@@ -1,7 +1,7 @@
 # proxx: fork guide
 
 `proxx` is a fork of [router-for-me/CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI).
-It adds seven features on top of upstream while staying cheap to sync:
+It adds eight features on top of upstream while staying cheap to sync:
 
 1. **Model groups / auto model**: a virtual model (e.g. `auto`) that routes to the first
    available real model across any configured providers, skipping rate-limited ones.
@@ -22,6 +22,8 @@ It adds seven features on top of upstream while staying cheap to sync:
    (`proxx.decisions.*`).
 7. **Device login**: approve another machine from your phone and it receives a temporary client key,
    optionally limited to some models (`curl -fsSL https://<host>/proxx/login | sh`, `proxx.device-auth.*`).
+8. **Cloudflare Access login**: behind Cloudflare Access the panel signs in with the verified Access token
+   instead of the management key (`proxx.cloudflare-access.*`, ADR 0010).
 
 Decisions live in [`decisions/`](decisions/) as numbered ADRs. Read them before changing a feature.
 
@@ -145,6 +147,7 @@ Same flow in `../proxx-panel` (`bun run verify` afterwards).
 | `internal/api/server.go` | `selfupdate.Track(...)` around the root handler; `selfupdate.Listen(addr)` instead of `net.Listen` (+ import) | in-flight counter (incl. hijacked WebSockets); inherit the socket across the exec |
 | `sdk/cliproxy/service_lifecycle.go` | `proxx.ShutdownContext(s.currentConfig())` instead of the 30s `context.WithTimeout` in `Run` | shutdown budget follows the drain (default 120s) + exit watchdog |
 | `internal/api/server_routes.go` | `s.registerProxxDecisionRoutes(v1)` right after `v1.Use(AuthMiddleware(...))`, **before** the `/v1` routes | `/v1/systemone` + the `/v1/decisions` gate in front of upstream's own `/v1/decisions` route (ADR 0008); gin applies group middleware only to later routes, and `server_routes_decisions_proxx_test.go` fails if the line moves below them |
+| `internal/api/handlers/management/handler.go` | `h.proxxAuthenticate(...)` instead of `h.authenticateManagementKey(...)` in `Middleware` | Cloudflare Access token stands in for the management key (ADR 0010) |
 | `internal/managementasset/updater.go` | `proxxPanelCompatible(data)` in `fetchLatestAsset` | skip panel releases that declare `proxx-min-backend-api` above our `api_level` |
 | `.github/workflows/release.yaml` | `--prerelease` for `-rc` tags (3 lines in `prepare-release`); checkout + setup-go + sign/verify/upload `checksums.txt.sig` in `publish-checksums` (all marked `# proxx:`) | signed releases for self-update; rc prereleases |
 | `config.example.yaml` | `# proxx: 0 (unset) drains for up to 120s` under `shutdown-timeout` | documentation only |
