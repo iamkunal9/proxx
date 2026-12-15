@@ -89,7 +89,11 @@ Migrating from Homebrew CLIProxyAPI: `brew services stop cliproxyapi`, then run 
 - Forks start with Actions off: if a pushed tag starts no run, enable Actions
   (`gh api -X PUT repos/<repo>/actions/permissions -F enabled=true -f allowed_actions=all`) and re-push the tag.
 - Disabled in the fork (`gh workflow disable`): `docker-image.yml` (pushes to upstream's Docker Hub),
-  `auto-retarget-main-pr-to-dev.yml`, `agents-md-guard.yml`.
+  `auto-retarget-main-pr-to-dev.yml`, `agents-md-guard.yml`, and two that proxx-ci already covers:
+  `pr-test-build.yml` (its build is proxx-ci `build`, which also took over the Solaris cross-build) and
+  `pr-path-guard.yml` / translator-path-guard (proxx-ci `checks` runs the same translator guard).
+- `proxx-e2e.yml` (self-update e2e, Linux + macOS) runs only for PRs that touch the update path and on
+  release tags; its path list is in the workflow.
 
 ## Quick start
 
