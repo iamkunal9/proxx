@@ -169,7 +169,7 @@ func xaiVersionHTTPClient() *http.Client {
 	proxyURL := xaiVersionProxyURL
 	xaiClientVersionMu.RUnlock()
 	if strings.TrimSpace(proxyURL) == "" {
-		return &http.Client{Timeout: XAIVersionFetchTimeout}
+		return &http.Client{Timeout: XAIVersionFetchTimeout, Transport: proxxVersionTransport} // proxx: never read http.DefaultTransport at request time
 	}
 	return NewProxyAwareHTTPClient(context.Background(), &config.Config{SDKConfig: config.SDKConfig{ProxyURL: proxyURL}}, nil, XAIVersionFetchTimeout)
 }
