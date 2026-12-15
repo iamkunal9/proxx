@@ -313,6 +313,8 @@ func TestAntigravityLazyCatalogFailoverOnMidRequest429(t *testing.T) {
 	})
 	s := &Service{cfg: cfg, coreManager: mgr}
 	mgr.SetLazyAntigravityCatalogResolver(s.ensureLazyAntigravityCatalog)
+	// Wait for asynchronous hint persistence so it cannot outlive this test.
+	t.Cleanup(s.WaitAntigravityProbes)
 
 	for i := 0; i < 2; i++ {
 		acc := antigravityTestAuth(fmt.Sprintf("%s-acc-%d", t.Name(), i), server.URL)
@@ -403,6 +405,9 @@ func TestAntigravityLazyCatalogRediscoversOnFirstPickConcurrentCooldown(t *testi
 	mgr.SetConfig(cfg)
 	mgr.RegisterExecutor(&mockAntigravityLazyFailoverExecutor{})
 	s := &Service{cfg: cfg, coreManager: mgr}
+	// MarkResult below queues asynchronous hint persistence; wait for it so it cannot outlive
+	// this test and race with later tests that swap package-level hooks.
+	t.Cleanup(s.WaitAntigravityProbes)
 
 	var accIDs []string
 	for i := 0; i < 2; i++ {
@@ -508,6 +513,8 @@ func TestAntigravityLazyCatalogExcludesTriedAuthsWhenCoolingDisabled(t *testing.
 		})
 		s := &Service{cfg: cfg, coreManager: mgr}
 		mgr.SetLazyAntigravityCatalogResolver(s.ensureLazyAntigravityCatalog)
+		// Wait for asynchronous hint persistence so it cannot outlive this test.
+		t.Cleanup(s.WaitAntigravityProbes)
 
 		var registeredIDs []string
 		for i := 0; i < 2; i++ {

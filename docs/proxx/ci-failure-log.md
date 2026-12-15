@@ -26,6 +26,8 @@ Review on 2026-12-06, after two weeks of entries.
 | 2026-11-21 | sdk/cliproxy `TestServiceHeartbeatFailoverDoesNotDrainBlockingScope` | test bug | random retry jitter against a fixed 1s wait | #26 |
 | 2026-11-22 | internal/wstunnel `TestHubAuth_MethodAndCredentials` | test bug | read one server_list frame right after the handshake, before the second server was published | this PR |
 | 2026-12-15 | internal/wstunnel `TestHubBudget_ExhaustedTenantDoesNotStarveAnotherTenant` | test bug | `readBinaryDataFrame` read an asynchronous `server_online` presence frame instead of the data frame; the helper now skips presence frames | #33 |
+| 2026-12-16 | sdk/cliproxy `TestDevinPublishedModelRoutes`, `TestCopilotAutoGlobalSelection` | test bug | `Service.Run` installs the global model refresh callback and never removes it; two tests that run the service left it set, and a later catalog refresh re-registered their auths (`acct/`, `acct2/` models) in the global registry. Order-dependent under `-shuffle` (seed 1797361056409946970) | #35 |
+| 2026-12-16 | sdk/cliproxy `TestAntigravityVersionChange*` | test bug | three lazy-catalog tests did not wait for asynchronous hint persistence (`WaitAntigravityProbes`); the leftover goroutine read `antigravityModelUserAgent` while the next test swapped it (data race, seed 1797363124431604000) | #35 |
 | 2026-11-22 | sdk/api/handlers/openai `TestResponsesWebsocketSameSessionLaterCreate429DoesNotReplayAfterDownstreamCommit` | open | the 429 error frame is dropped when a data write still holds the writer lock; the code closes without waiting by design, so a fix needs a decision (see below) | open |
 
 Change detectors so far: one, and it was rewritten to test behavior rather than deleted.

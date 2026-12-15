@@ -12,6 +12,7 @@ import (
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/api"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 )
 
 func TestServiceShutdown_ViolentShutdownImmediatelyClosesServer(t *testing.T) {
@@ -108,6 +109,10 @@ func TestServiceRun_ShutdownContextFreshAtExit(t *testing.T) {
 	if errBuild != nil {
 		t.Fatalf("failed to build service: %v", errBuild)
 	}
+
+	// Service.Run installs the process-wide model refresh callback; clear it after this test
+	// (registered first, so it runs after any later cleanup that stops the service).
+	t.Cleanup(func() { registry.SetModelRefreshCallback(nil) })
 
 	runCtx, cancel := context.WithCancel(context.Background())
 
