@@ -28,20 +28,10 @@ Review on 2026-12-06, after two weeks of entries.
 | 2026-12-15 | internal/wstunnel `TestHubBudget_ExhaustedTenantDoesNotStarveAnotherTenant` | test bug | `readBinaryDataFrame` read an asynchronous `server_online` presence frame instead of the data frame; the helper now skips presence frames | #33 |
 | 2026-12-16 | sdk/cliproxy `TestDevinPublishedModelRoutes`, `TestCopilotAutoGlobalSelection` | test bug | `Service.Run` installs the global model refresh callback and never removes it; two tests that run the service left it set, and a later catalog refresh re-registered their auths (`acct/`, `acct2/` models) in the global registry. Order-dependent under `-shuffle` (seed 1797361056409946970) | #35 |
 | 2026-12-16 | sdk/cliproxy `TestAntigravityVersionChange*` | test bug | three lazy-catalog tests did not wait for asynchronous hint persistence (`WaitAntigravityProbes`); the leftover goroutine read `antigravityModelUserAgent` while the next test swapped it (data race, seed 1797363124431604000) | #35 |
-| 2026-11-22 | sdk/api/handlers/openai `TestResponsesWebsocketSameSessionLaterCreate429DoesNotReplayAfterDownstreamCommit` | open | the 429 error frame is dropped when a data write still holds the writer lock; the code closes without waiting by design, so a fix needs a decision (see below) | open |
+| 2026-11-22 | sdk/api/handlers/openai `TestResponsesWebsocketSameSessionLaterCreate429DoesNotReplayAfterDownstreamCommit` | caught regression | `closeWithPayload` hard-closed (client saw 1006, not the 429) when the previous frame's writer still held `writeMu`. Fixed by cherry-picking upstream e740a337a: terminal writes wait for an in-flight data write and hard-close only a blocked keepalive Ping | #37 |
+| 2026-12-16 | sdk/api/handlers/openai `TestResponsesWebsocketMidStreamOverloadConcurrentDisconnectDoesNotCloseEarly` | caught regression | same race: the disconnect writer's `TryLock` lost to the in-flight `response.created` write, so it hard-closed without the terminal hook or the overload frame (seed 1797365787568225215). Same fix | #37 |
 
 Change detectors so far: one, and it was rewritten to test behavior rather than deleted.
 Candidate AGENTS.md ban, if the pattern recurs: "tests must not assert on vendor catalog contents."
 Six more tests pin vendor catalog data. They are listed in #19.
-
-## Open: dropped terminal error frame on the responses websocket
-
-`closeWithPayload` in `sdk/api/handlers/openai/openai_responses_websocket.go` hard-closes the
-connection when another goroutine holds `writeMu`, so the client sees an abnormal closure
-instead of the 429. Under load it fails about 1 in 200 runs. A probe showed the holder is the
-writer of the previous frame, after its bytes reached the client but before `WriteMessage`
-returned. That state cannot be told apart from a write blocked on a client that stopped
-reading without a clock, and AGENTS.md forbids timeouts there. The choices are a short bounded
-wait (an AGENTS.md exception), or relaxing the test to assert only its stated purpose (no
-replay to the second credential).
 
