@@ -97,6 +97,10 @@ func TestServiceRun_WatcherReloadConcurrentWithStartupModelRegistration_Issue658
 		reg.UnregisterClient(secondAuthID)
 		modelRegistrationTaskHook.Store(nil)
 		modelRegistrationTaskPostRunHook = nil
+		// Service.Run installs the process-wide model refresh callback and never removes it. Left
+		// in place, a later test's catalog refresh re-registers this test's auths in the global
+		// registry (order-dependent failures under -shuffle).
+		internalregistry.SetModelRefreshCallback(nil)
 	})
 
 	var service *Service
