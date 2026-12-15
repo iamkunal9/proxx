@@ -1,5 +1,7 @@
 package config
 
+import "strings"
+
 // ProxxConfig groups the fork-only (proxx) features under the top-level `proxx:` YAML key.
 // Keeping every fork feature behind one root keeps upstream merges cheap: upstream never
 // touches this file or this key. See docs/proxx/README.md.
@@ -22,6 +24,9 @@ type ProxxConfig struct {
 
 	// Decisions configures the decision-model passthrough routes (ADR 0008).
 	Decisions ProxxDecisionsConfig `yaml:"decisions,omitempty" json:"decisions,omitempty"`
+
+	// Embeddings configures the OpenAI-format embeddings passthrough (ADR 0011).
+	Embeddings ProxxEmbeddingsConfig `yaml:"embeddings,omitempty" json:"embeddings,omitempty"`
 
 	// DeviceAuth configures phone-approved temporary client keys (ADR 0009).
 	DeviceAuth ProxxDeviceAuthConfig `yaml:"device-auth,omitempty" json:"device-auth,omitempty"`
@@ -98,6 +103,42 @@ type ProxxDecisionsVendor struct {
 	ProxyURL string `yaml:"proxy-url,omitempty" json:"proxy-url,omitempty"`
 	// APIKeys are used round-robin; a key that is rate limited or rejected cools down.
 	APIKeys []string `yaml:"api-keys,omitempty" json:"api-keys,omitempty"`
+}
+
+// ProxxEmbeddingsConfig lists the upstreams for POST /v1/embeddings (ADR 0011).
+type ProxxEmbeddingsConfig struct {
+	Providers []ProxxEmbeddingsProvider `yaml:"providers,omitempty" json:"providers,omitempty"`
+}
+
+// ProxxEmbeddingsProvider is one OpenAI-compatible embeddings upstream. A request is served only by
+// providers that list the requested alias; there is never a fallback to another model.
+type ProxxEmbeddingsProvider struct {
+	// Name is the usage/pricing provider key (e.g. "deepinfra").
+	Name string `yaml:"name" json:"name"`
+	// BaseURL is the OpenAI-compatible root; requests go to <base-url>/embeddings.
+	BaseURL string `yaml:"base-url" json:"base-url"`
+	// ProxyURL overrides the global proxy-url for this provider.
+	ProxyURL string `yaml:"proxy-url,omitempty" json:"proxy-url,omitempty"`
+	// APIKeys are used round-robin; a key that is rate limited or rejected cools down.
+	APIKeys []string `yaml:"api-keys,omitempty" json:"api-keys,omitempty"`
+	// Models maps client aliases to upstream model names.
+	Models []ProxxEmbeddingsModel `yaml:"models,omitempty" json:"models,omitempty"`
+}
+
+// ProxxEmbeddingsModel is one embedding model served by a provider.
+type ProxxEmbeddingsModel struct {
+	// Name is the upstream model ID.
+	Name string `yaml:"name" json:"name"`
+	// Alias is the model name clients send; empty means Name.
+	Alias string `yaml:"alias,omitempty" json:"alias,omitempty"`
+}
+
+// ClientAlias resolves Alias (default Name).
+func (m ProxxEmbeddingsModel) ClientAlias() string {
+	if alias := strings.TrimSpace(m.Alias); alias != "" {
+		return alias
+	}
+	return strings.TrimSpace(m.Name)
 }
 
 // DefaultProxxRequestLogsMaxTotalSizeMB is the request log retention cap when unset (10 GB).

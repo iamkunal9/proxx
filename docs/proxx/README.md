@@ -1,7 +1,7 @@
 # proxx: fork guide
 
 `proxx` is a fork of [router-for-me/CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI).
-It adds eight features on top of upstream while staying cheap to sync:
+It adds nine features on top of upstream while staying cheap to sync:
 
 1. **Model groups / auto model**: a virtual model (e.g. `auto`) that routes to the first
    available real model across any configured providers, skipping rate-limited ones.
@@ -24,6 +24,9 @@ It adds eight features on top of upstream while staying cheap to sync:
    optionally limited to some models (`curl -fsSL https://<host>/proxx/login | sh`, `proxx.device-auth.*`).
 8. **Cloudflare Access login**: behind Cloudflare Access the panel signs in with the verified Access token
    instead of the management key (`proxx.cloudflare-access.*`, ADR 0010).
+9. **Embeddings**: OpenAI-format `POST /v1/embeddings` passthrough to configured providers, with key rotation,
+   cooldowns, failover only between providers serving the same alias (never another model), usage, cost and
+   request logs (`proxx.embeddings.*`, ADR 0011). Decision and embedding keys are editable in the panel.
 
 Decisions live in [`decisions/`](decisions/) as numbered ADRs. Read them before changing a feature.
 
@@ -131,7 +134,7 @@ Same flow in `../proxx-panel` (`bun run verify` afterwards).
 | `sdk/api/handlers/claude/code_handlers.go` | `pricing.AttachPricing(h.Models(), "id")` inside `ClaudeModels` (+ import) | `pricing` object in Claude `/v1/models` |
 | `sdk/api/handlers/gemini/gemini_handlers.go` | `pricing.AttachPricing(normalizedModels, "name")` (+ import) | `pricing` object in Gemini `/v1beta/models` |
 | `internal/api/server_routes.go` | `pricing.AttachPricing(...)` in `handleHomeModels` (2 lines + import) | `pricing` object in Home-mode listings |
-| `config.example.yaml` | commented `proxx:` example block (incl. `request-logs`) | documentation only |
+| `config.example.yaml` | commented `proxx:` example block (incl. `request-logs`, `decisions`, `embeddings`) | documentation only |
 | `.gitignore` | `!docs/proxx/` after `docs/*` | track fork docs |
 | `README.md` | one proxx header line at the top | branding (ADR 0001) |
 | `internal/config/config_defaults.go`, `internal/managementasset/updater.go`, `config.example.yaml` | default panel repo → `iamkunal9/proxx-panel` (1 line each) | proxx panel by default (ADR 0001) |
@@ -165,7 +168,8 @@ Same flow in `../proxx-panel` (`bun run verify` afterwards).
 
 Fork-owned files that other proxx features also touch: `internal/api/server_management_proxx.go`
 (one `s.registerProxx*Routes(proxx)` line per feature), `internal/proxx/proxx.go` (lifecycle facade),
-`internal/config/proxx.go` (config root).
+`internal/config/proxx.go` (config root), `internal/config/proxx_yaml.go` (section-pruning config save,
+ADR 0011), `internal/api/server_routes_decisions_proxx.go` (proxx `/v1` client routes: decisions, embeddings).
 
 ## Request flow (upstream, for orientation)
 
@@ -227,6 +231,15 @@ Filled in as features land (see the ADRs for design):
   - Client API: `POST /v1/systemone` (TypeSafe), `POST /v1/decisions` (OpenAI); same client keys as `/v1`.
   - Config: `proxx.decisions.typesafe|openai.{base-url,proxy-url,api-keys}` (read per request).
   - E2E: `PROXX_E2E=1 go test ./test/proxx/decisions_e2e/ -run E2E -v -count=1` (mock upstreams, no keys).
+- Embeddings and key editors: ADR 0011
+  - `internal/proxx/embeddings` (alias resolution, failover across providers with the same alias, usage
+    records), shared key rotation/cooldowns in `internal/proxx/keypool` (also used by decisions), route in
+    `internal/api/server_routes_decisions_proxx.go`.
+  - Client API: `POST /v1/embeddings` (OpenAI format); same client keys as `/v1`; not in `/v1/models`.
+  - Config: `proxx.embeddings.providers[].{name,base-url,proxy-url,api-keys,models[].{name,alias}}` (read per request).
+  - Management (keys masked, `{id}` keeps / `{key}` adds / omitted removes): `GET|PUT /v8/management/proxx/decisions`,
+    `GET|PUT /v8/management/proxx/embeddings`. Handlers in `internal/api/handlers/management/passthrough_keys_proxx.go`,
+    routes in `internal/api/server_management_proxx_passthrough.go`. `api_level` 4.
 - Device login (temporary keys): ADR 0009
   - `internal/proxx/deviceauth` (store, `proxx-device` access provider, public handlers, embedded
     `assets/login.sh`, `login.html`, `approve.html`), management handlers in
@@ -259,7 +272,7 @@ Filled in as features land (see the ADRs for design):
 ## Tests
 
 ```bash
-go test ./internal/proxx/...                                     # unit tests (pricing formula, lookup, aggregator, groups, request logs)
+go test ./internal/proxx/...                                     # unit tests (pricing formula, lookup, aggregator, groups, request logs, decisions, embeddings)
 PROXX_E2E=1 go test ./test/proxx/groups_e2e/ -run E2E -v -count=1  # e2e: model groups
 PROXX_E2E=1 go test ./test/proxx/requestlogs_e2e/ -run E2E -v -count=1  # e2e: request log viewer + retention
 go test -tags proxxe2e -count=1 -v ./test/proxx/pricing_e2e/     # e2e: builds and runs the real binary

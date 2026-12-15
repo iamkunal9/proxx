@@ -121,7 +121,9 @@ separate path (breaks the OpenAI SDK `base_url` contract).
 
 - Listing decision models in `/v1/models` (chat clients would try to chat with them).
 - Model groups / failover across vendors.
-- Panel UI for the keys (they are edited in the config file or the config API).
+- Panel UI for the keys (they are edited in the config file or the config API). Superseded by ADR 0011
+  (2026-12-16): `GET|PUT /v8/management/proxx/decisions` and a panel page. Key rotation and cooldowns moved
+  to `internal/proxx/keypool`, shared with embeddings.
 
 ## Tests
 
