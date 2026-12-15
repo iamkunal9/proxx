@@ -340,6 +340,9 @@ func (h *BaseAPIHandler) ForwardStream(c *gin.Context, flusher http.Flusher, can
 	var terminalErr *interfaces.ErrorMessage
 	handleChunk := func(chunk []byte, ok bool) bool {
 		if !ok {
+			if proxxClientCanceled(c, cancel) { // proxx: client cancel wins over the upstream close it caused
+				return true
+			}
 			// Prefer surfacing a terminal error if one is pending.
 			if terminalErr == nil {
 				if errMsg, ok := PendingStreamError(errs); ok {
