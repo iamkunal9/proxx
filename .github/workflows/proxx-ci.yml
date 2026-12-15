@@ -46,6 +46,9 @@ jobs:
           filter: blob:none
       - uses: ./.github/actions/proxx-setup
       - run: go build -o /dev/null ./cmd/server
+      # Taken over from upstream's pr-test-build (disabled in the fork), which only added this.
+      - name: Cross-build for Solaris
+        run: GOOS=solaris GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/server
 
   test:
     name: test (${{ matrix.shard }}/8)
