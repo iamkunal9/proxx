@@ -1558,6 +1558,16 @@ plugins:
 #     openai:                    # POST /v1/decisions -> OpenAI Decisions API (gpt-6-luna)
 #       base-url: ""             # default https://api.openai.com/v1
 #       api-keys: ["sk-..."]
+#   embeddings:                  # POST /v1/embeddings, OpenAI format (ADR 0011); not listed in /v1/models
+#     providers:                 # a request only goes to providers that list its alias, in this order;
+#                                # never to a different model (vectors from different models are incompatible)
+#       - name: deepinfra        # usage/pricing provider name
+#         base-url: https://api.deepinfra.com/v1/openai   # POST <base-url>/embeddings
+#         api-keys: ["..."]      # round-robin; 429 cools a key for Retry-After, 401/403 for 10 minutes
+#         proxy-url: ""          # default: the global proxy-url
+#         models:
+#           - name: Qwen/Qwen3-Embedding-8B   # upstream model id
+#             alias: qwen3-embed-8b           # what clients send; default = name
 #   device-auth:                 # phone-approved temporary client keys (ADR 0009); needs management.secret-key
 #     enabled: false             # on another machine: eval "$(curl -fsSL https://<host>/proxx/login | sh)"
 #                                # (or open /proxx/login in a browser), approve at /proxx/approve on your phone.

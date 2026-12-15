@@ -36,26 +36,26 @@ func TestPoolRotatesAndSkipsCoolingKeys(t *testing.T) {
 	clk := withClock(t)
 	p := newPool()
 	keys := []string{"a", "b", "c"}
-	first, _ := p.order("v", keys)
-	second, _ := p.order("v", keys)
+	first, _ := p.Order("v", keys)
+	second, _ := p.Order("v", keys)
 	if first[0] == second[0] || len(first) != 3 {
 		t.Fatalf("no rotation: %v then %v", first, second)
 	}
-	p.cool("v", "b", clk.t.Add(time.Minute))
-	got, _ := p.order("v", keys)
+	p.Cool("v", "b", clk.t.Add(time.Minute))
+	got, _ := p.Order("v", keys)
 	for _, i := range got {
 		if keys[i] == "b" {
 			t.Fatalf("cooling key offered: %v", got)
 		}
 	}
-	p.cool("v", "a", clk.t.Add(30*time.Second))
-	p.cool("v", "c", clk.t.Add(2*time.Minute))
-	got, earliest := p.order("v", keys)
+	p.Cool("v", "a", clk.t.Add(30*time.Second))
+	p.Cool("v", "c", clk.t.Add(2*time.Minute))
+	got, earliest := p.Order("v", keys)
 	if len(got) != 0 || !earliest.Equal(clk.t.Add(30*time.Second)) {
 		t.Fatalf("all cooling: got %v earliest %v", got, earliest)
 	}
 	clk.t = clk.t.Add(31 * time.Second)
-	if got, _ := p.order("v", keys); len(got) != 1 || keys[got[0]] != "a" {
+	if got, _ := p.Order("v", keys); len(got) != 1 || keys[got[0]] != "a" {
 		t.Fatalf("after cooldown: %v", got)
 	}
 }

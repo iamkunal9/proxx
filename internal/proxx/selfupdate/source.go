@@ -23,7 +23,8 @@ var (
 // APILevel is the backend API level reported to the management panel. Bump it when the panel needs
 // a backend feature that older backends lack; panel releases declare `proxx-min-backend-api: N`.
 // 3: device login (ADR 0009).
-const APILevel = 3
+// 4: decision and embeddings key editors (/v8/management/proxx/decisions, /embeddings; ADR 0011).
+const APILevel = 4
 
 func releaseURL() string {
 	return apiBaseURL + "/repos/" + repo + "/" + releasePath

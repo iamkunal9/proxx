@@ -6,8 +6,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +23,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/proxx/deviceauth"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/proxx/keypool"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/usage"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/proxyutil"
@@ -33,12 +32,6 @@ import (
 
 // ExecutorType marks usage records produced by these routes.
 const ExecutorType = "proxx-decisions"
-
-const (
-	defaultRateLimitCooldown = 60 * time.Second
-	maxRateLimitCooldown     = time.Hour
-	authFailureCooldown      = 10 * time.Minute
-)
 
 // maxBodyBytes caps request and response bodies; larger requests get 413 (never truncated).
 var maxBodyBytes int64 = 64 << 20
@@ -91,54 +84,11 @@ var (
 	}
 )
 
-// pool rotates keys per vendor and tracks cooldowns by key hash.
-type pool struct {
-	mu       sync.Mutex
-	next     map[string]int
-	cooldown map[string]time.Time
+func newPool() *keypool.Pool {
+	return keypool.New(func() time.Time { return nowFunc() })
 }
 
-func newPool() *pool {
-	return &pool{next: map[string]int{}, cooldown: map[string]time.Time{}}
-}
-
-func keyHash(key string) string {
-	sum := sha256.Sum256([]byte(key))
-	return hex.EncodeToString(sum[:])[:12]
-}
-
-// order returns the indexes of keys that are not cooling down, starting at the round-robin cursor,
-// and the earliest cooldown end when none is available.
-func (p *pool) order(vendor string, keys []string) ([]int, time.Time) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	now := nowFunc()
-	start := p.next[vendor] % len(keys)
-	p.next[vendor] = start + 1
-	var out []int
-	var earliest time.Time
-	for i := 0; i < len(keys); i++ {
-		idx := (start + i) % len(keys)
-		id := vendor + ":" + keyHash(keys[idx])
-		if until, ok := p.cooldown[id]; ok {
-			if now.Before(until) {
-				if earliest.IsZero() || until.Before(earliest) {
-					earliest = until
-				}
-				continue
-			}
-			delete(p.cooldown, id)
-		}
-		out = append(out, idx)
-	}
-	return out, earliest
-}
-
-func (p *pool) cool(vendor, key string, until time.Time) {
-	p.mu.Lock()
-	p.cooldown[vendor+":"+keyHash(key)] = until
-	p.mu.Unlock()
-}
+func keyHash(key string) string { return keypool.KeyHash(key) }
 
 // requestModel reads "model" from a JSON body or from the JSON "request" part of a multipart body.
 func requestModel(contentType string, body []byte) string {
@@ -290,27 +240,6 @@ func errorJSON(c *gin.Context, status int, message string) {
 	c.JSON(status, gin.H{"error": gin.H{"message": message, "type": "proxx_error"}})
 }
 
-// retryAfter parses a Retry-After header in seconds (or HTTP date), bounded to [1s, 1h].
-func retryAfter(h http.Header) time.Duration {
-	value := strings.TrimSpace(h.Get("Retry-After"))
-	if value == "" {
-		return defaultRateLimitCooldown
-	}
-	d := defaultRateLimitCooldown
-	if secs, err := strconv.ParseFloat(value, 64); err == nil {
-		d = time.Duration(secs * float64(time.Second))
-	} else if t, errDate := http.ParseTime(value); errDate == nil {
-		d = t.Sub(nowFunc())
-	}
-	if d < time.Second {
-		d = time.Second
-	}
-	if d > maxRateLimitCooldown {
-		d = maxRateLimitCooldown
-	}
-	return d
-}
-
 // decodeBody returns the plain request body for reading the model and for request logs. Only
 // identity, gzip and zstd (the TypeSafe SDK's request compression) are understood.
 func decodeBody(encoding string, body []byte) ([]byte, bool) {
@@ -434,7 +363,7 @@ func (v *Vendor) Serve(c *gin.Context, current *config.Config, keys []string, bo
 		return
 	}
 
-	order, earliest := pools.order(v.Name, keys)
+	order, earliest := pools.Order(v.Name, keys)
 	if len(order) == 0 {
 		wait := int(math.Ceil(earliest.Sub(nowFunc()).Seconds()))
 		if wait < 1 {
@@ -470,17 +399,11 @@ func (v *Vendor) Serve(c *gin.Context, current *config.Config, keys []string, bo
 			continue
 		}
 		last = res
-		switch {
-		case res.status == http.StatusTooManyRequests:
-			pools.cool(v.Name, key, nowFunc().Add(retryAfter(res.header)))
-		case res.status == http.StatusUnauthorized || res.status == http.StatusForbidden:
-			pools.cool(v.Name, key, nowFunc().Add(authFailureCooldown))
-		case res.status == http.StatusInternalServerError || res.status == http.StatusBadGateway ||
-			res.status == http.StatusServiceUnavailable || res.status == http.StatusGatewayTimeout:
-		default:
-			writeResult(c, res)
-			return
+		if pools.CoolFor(v.Name, key, res.status, res.header) || keypool.Retryable(res.status) {
+			continue
 		}
+		writeResult(c, res)
+		return
 	}
 	if last != nil {
 		writeResult(c, last)

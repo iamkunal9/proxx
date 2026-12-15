@@ -12,5 +12,6 @@ func (s *Server) registerProxxManagementRoutes(v8 *gin.RouterGroup) {
 	s.registerProxxRequestLogRoutes(proxx)        // request log viewer (server_management_proxx_requestlogs.go)
 	s.registerProxxUpdateRoutes(proxx)            // self-update (server_management_proxx_update.go)
 	s.registerProxxDeviceRoutes(proxx)            // device-code temporary keys (server_management_proxx_device.go)
+	s.registerProxxPassthroughKeyRoutes(proxx)    // decision + embeddings keys (server_management_proxx_passthrough.go)
 	proxx.GET("/session", s.mgmt.GetProxxSession) // Cloudflare Access login state (ADR 0010)
 }
